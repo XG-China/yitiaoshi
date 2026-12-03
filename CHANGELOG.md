@@ -32,7 +32,7 @@
 - 网卡过滤、扫描/下发可随时取消、异常兜底复位
 - Release 开启 R8 与资源压缩，APK 约 2 MB
 - 自适应图标、关闭系统备份
-- GitHub Actions：单测 + Debug 构建 + Lint
+- CI 模板：`docs/ci/android-workflow.yml`（单测 + Debug 构建 + Lint）
 
 ### 已知问题
 

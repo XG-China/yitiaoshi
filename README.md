@@ -1,5 +1,8 @@
 # 易调试（YiTiaoShi）v1.0
 
+[![GitHub](https://img.shields.io/badge/GitHub-XG--China%2Fyitiaoshi-blue)](https://github.com/XG-China/yitiaoshi)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 对标海康「易调试」思路的 Android 局域网设备调试工具。面向工程商和施工人员，覆盖从**发现设备 → 激活 → 改 IP → 预览**的完整调试链路。
 
 > 目录名是「易调试」，包名 `com.yitiaoshi.app` 是占位，正式发版前换成自己的域名。
@@ -95,6 +98,12 @@ keytool -genkeypair -v -keystore yitiaoshi-release.jks -alias yitiaoshi \
 3. 重新执行 `./gradlew :app:assembleRelease`
 
 没有 `keystore.properties` 时，release 包会回退用 debug 签名，方便本地安装验证，**不能上架**。
+
+## 持续集成
+
+CI 模板在 [docs/ci/android-workflow.yml](docs/ci/android-workflow.yml)（单测 + Debug 构建 + Lint）。
+
+发布时使用的 GitHub token 没有 `workflow` 权限，所以没有直接放在 `.github/workflows/`。有权限后把文件复制到 `.github/workflows/android.yml` 并推送即可启用。
 
 ## 使用流程
 

@@ -7,6 +7,14 @@
 
 > 目录名是「易调试」，包名 `com.yitiaoshi.app` 是占位，正式发版前换成自己的域名。
 
+## 界面预览
+
+| 设备列表 | 批量改 IP | 设备详情 |
+| --- | --- | --- |
+| ![设备列表](docs/screenshots/01-device-list.png) | ![批量改 IP](docs/screenshots/08-batch-ip.png) | ![设备详情](docs/screenshots/10-tapo-detail.png) |
+
+更多截图见 [docs/screenshots](docs/screenshots/)。
+
 ## v1.0 功能
 
 **发现**
@@ -224,4 +232,4 @@ VIGI 准备步骤：
 
 [MIT](LICENSE) © 2026 XG-China
 
-界面截图见 [docs/screenshots/index.html](docs/screenshots/index.html)。
+界面截图见 [docs/screenshots](docs/screenshots/)。

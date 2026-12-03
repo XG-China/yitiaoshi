@@ -109,9 +109,13 @@ keytool -genkeypair -v -keystore yitiaoshi-release.jks -alias yitiaoshi \
 
 ## 持续集成
 
-CI 模板在 [docs/ci/android-workflow.yml](docs/ci/android-workflow.yml)（单测 + Debug 构建 + Lint）。
+GitHub Actions 已启用：[`.github/workflows/android.yml`](.github/workflows/android.yml)。
 
-发布时使用的 GitHub token 没有 `workflow` 权限，所以没有直接放在 `.github/workflows/`。有权限后把文件复制到 `.github/workflows/android.yml` 并推送即可启用。
+- push 到 `main` / `master` 或提交 PR 时触发
+- 运行 `:core:test`、`:app:assembleDebug`、`:app:lintDebug`
+- 上传 Debug APK 作为 artifact
+
+模板备份在 [docs/ci/android-workflow.yml](docs/ci/android-workflow.yml)。
 
 ## 使用流程
 

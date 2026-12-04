@@ -114,6 +114,7 @@ keytool -genkeypair -v -keystore yitiaoshi-release.jks -alias yitiaoshi \
 GitHub Actions 已启用：[`.github/workflows/android.yml`](.github/workflows/android.yml)。
 
 - push 到 `main` / `master` 或提交 PR 时触发
+- 支持 Actions 页面手动触发（`workflow_dispatch`）
 - 运行 `:core:test`、`:app:assembleDebug`、`:app:lintDebug`
 - 上传 Debug APK 作为 artifact
 

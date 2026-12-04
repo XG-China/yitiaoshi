@@ -36,7 +36,7 @@
 - 网卡过滤、扫描/下发可随时取消、异常兜底复位
 - Release 开启 R8 与资源压缩，APK 约 2 MB
 - 自适应图标、关闭系统备份
-- GitHub Actions 已启用：单测 + Debug 构建 + Lint + APK artifact（模板备份在 `docs/ci/`）
+- GitHub Actions 已启用：单测 + Debug 构建 + Lint + APK artifact，支持手动触发（模板备份在 `docs/ci/`）
 
 ### 已知问题
 

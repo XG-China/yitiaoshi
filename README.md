@@ -75,7 +75,9 @@ docs/protocols.md          三种发现协议、认证、跨网段的报文细�
 
 ## 构建
 
-环境：JDK 17、Android SDK Platform 36、Build-Tools 36。
+环境：JDK 17、Android SDK Platform 37.2、Build-Tools 37.0.0、Gradle 9.9.3。
+
+当前工具链：AGP 9.5.3、Kotlin 2.2.10（AGP 内置）、Compose BOM 2026.12.00、compileSdk 37.2、targetSdk 37。
 
 ```bash
 ./gradlew :core:test            # 协议与规划单测

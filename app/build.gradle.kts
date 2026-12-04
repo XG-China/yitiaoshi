@@ -3,7 +3,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -17,12 +16,13 @@ val hasReleaseKeystore = keystoreFile.exists()
 
 android {
     namespace = "com.yitiaoshi.app"
-    compileSdk = 36
+    compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.yitiaoshi.app"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 100
         versionName = "1.0.0"
     }

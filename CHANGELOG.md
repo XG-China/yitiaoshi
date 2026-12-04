@@ -27,7 +27,11 @@
 
 ### 工程
 
-- `core` 纯 JVM 协议库，40 个单元测试
+- 工具链升级：Gradle 9.9.3、AGP 9.5.3（内置 Kotlin）、Kotlin 2.2.10、Compose BOM 2026.12.00
+- compileSdk / targetSdk 37.2 / 37，build-tools 37.0.0
+- 依赖升级：core-ktx 1.19.1、lifecycle 2.11.1、activity 1.13.0、navigation 2.10.2、media3 1.11.1、coroutines 1.11.0、Gson 2.15.0
+- 移除 kotlin-android 插件，改用 AGP 9 内置 Kotlin
+- `core` 纯 JVM 协议库，55 个单元测试
 - 主线程零网络、200ms 批量刷新、O(n+m) 设备合并
 - 网卡过滤、扫描/下发可随时取消、异常兜底复位
 - Release 开启 R8 与资源压缩，APK 约 2 MB

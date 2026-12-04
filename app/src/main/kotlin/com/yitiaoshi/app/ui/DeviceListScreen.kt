@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,7 +68,6 @@ import com.yitiaoshi.core.model.Device
 import com.yitiaoshi.core.model.Vendor
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -298,6 +298,7 @@ fun DeviceListScreen(
 
 @Composable
 private fun SummaryBar(state: MainUiState) {
+    val locale = LocalLocale.current.platformLocale
     Row(
         Modifier
             .fillMaxWidth()
@@ -333,7 +334,7 @@ private fun SummaryBar(state: MainUiState) {
         state.lastScanAt?.let {
             Spacer(Modifier.width(10.dp))
             Text(
-                SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(it)),
+                SimpleDateFormat("HH:mm:ss", locale).format(Date(it)),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

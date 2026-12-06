@@ -1,24 +1,21 @@
 # Changelog
 
-## v1.0.0 (2026-11-28)
-
-首个正式版本。
+## v1.1.0 (2026-12-06)
 
 ### 新增
 
-- ONVIF / 海康 SADP / 大华 DHIP 三协议并行设备发现
-- 跨网段搜索：单播 WS-Discovery、SADP 单播（inquiry / inquiry_v32）、TCP 端口探测、HTTP 指纹、可选 ONVIF 补全
+- ONVIF / 海康 SADP / 大华 DHIP / VIGI ODP 四种协议并行设备发现
+- 跨网段搜索：单播 WS-Discovery、SADP 单播（inquiry / inquiry_v32）、VIGI ODP 单播、TCP 端口探测、HTTP(S) 指纹、可选 ONVIF 补全
+- 跨网段弹窗自动带出手机当前网段，支持一键填入
 - 海康单台激活、批量激活
 - 单台改 IP：海康 SADP / 其他品牌 ONVIF
 - 批量改 IP：顺序分配、保持主机位、DHCP、IP 冲突检测、逐台进度与结果、逐台使用已保存密码
-- 跨网段弹窗自动带出手机当前网段，支持一键填入
 - TP-LINK Tapo / VIGI 适配：ONVIF 2020/80 端口、HTTPS 指纹、`/stream1` `/stream2`
-- 手动添加设备：按 IP 探测 80/443/554/2020 等端口，支持关闭组播的摄像头
+- 手动添加设备：按 IP 探测 80/443/554/2020/20443 等端口，支持关闭组播的摄像头
 - RTSP 实时预览、主/子码流切换
 - ONVIF PTZ 能力自动检测（GetServices/GetNodes）、方向控制、变倍、预置位调用
 - VIGI OpenAPI 客户端：doAuth（SHA-256/MD5）、设备信息、getPTZCapability、cruiseMove/stopMove、预置位；ONVIF 不可用时自动回退
-- VIGI ODP 发现：UDP 23001/5001 广播，ONVIF 关闭时也能自动发现 VIGI
-- TP-LINK API 调研：VIGI OpenAPI 与 Tapo 本地 API 均无改 IP 接口，云台走 ONVIF/OpenAPI
+- VIGI ODP 发现：UDP 23001/5001 广播与单播，ONVIF 关闭时也能发现 VIGI
 - ONVIF 抓图与系统分享
 - 设备备注、收藏、搜索
 - 凭据加密持久化（Android Keystore + AES/GCM）
@@ -34,9 +31,9 @@
 - `core` 纯 JVM 协议库，55 个单元测试
 - 主线程零网络、200ms 批量刷新、O(n+m) 设备合并
 - 网卡过滤、扫描/下发可随时取消、异常兜底复位
-- Release 开启 R8 与资源压缩，APK 约 2 MB
+- Release 开启 R8 与资源压缩
 - 自适应图标、关闭系统备份
-- GitHub Actions 已启用：单测 + Debug 构建 + Lint + APK artifact，支持手动触发（模板备份在 `docs/ci/`）
+- GitHub Actions：单测 + Debug 构建 + Lint + APK artifact，支持手动触发（模板备份在 `docs/ci/`）
 
 ### 已知问题
 
@@ -44,4 +41,9 @@
 - 部分海康固件 SADP Password 需要 RSA 加密，当前发明文
 - 大华设备初始化（激活）未实现
 - 远程访问、固件升级未包含在本版本
+- TP-LINK 本地 API / OpenAPI 均无改 IP 接口，仍需官方 App/Web
 - 尚未在真实设备上完成全量回归（构建与协议解析已验证）
+
+## v1.0.0 (2026-11-28)
+
+首个公开版本：三协议发现、单台/批量激活、单台/批量改 IP、RTSP 预览、设备备注/收藏、加密凭据、CSV 导出。

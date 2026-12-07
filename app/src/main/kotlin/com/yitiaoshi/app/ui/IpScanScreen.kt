@@ -1,7 +1,6 @@
 package com.yitiaoshi.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,12 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,7 +35,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,12 +64,17 @@ import androidx.compose.ui.unit.sp
 import com.yitiaoshi.core.scan.IpScanResult
 import com.yitiaoshi.core.util.Ip
 
-private val OnlineColor = Color(0xFF12B5B0)
-private val OfflineColor = Color(0xFFD9DDE3)
-private val UnscannedColor = Color(0xFFF0F2F5)
+private val ScanRed = Color(0xFFF84B3D)
+private val OnlineColor = Color(0xFF10C1D1)
+private val OfflineColor = Color(0xFFD6D7DC)
+private val UnscannedColor = Color(0xFFF6F7FB)
 private val OnlineText = Color.White
-private val OfflineText = Color(0xFF44546A)
-private val UnscannedText = Color(0xFF9AA5B1)
+private val OfflineText = Color(0xFF333333)
+private val UnscannedText = Color(0xFFAAAAAA)
+private val FillColor = Color(0xFFF6F7FB)
+private val DividerColor = Color(0xFFEEEEEE)
+private val TextPrimary = Color(0xFF171717)
+private val TextSecondary = Color(0xFF666666)
 
 private data class SubnetSection(
     val base: String,
@@ -105,16 +107,29 @@ fun IpScanScreen(
     }
 
     Scaffold(
+        containerColor = Color.White,
         topBar = {
-            TopAppBar(
-                title = { Text("IP 扫描", fontWeight = FontWeight.SemiBold) },
+            CenterAlignedTopAppBar(
+                title = {
+                    Text(
+                        "IP 扫描",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "返回",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(30.dp),
+                        )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = FillColor,
                 ),
             )
         },
@@ -122,21 +137,26 @@ fun IpScanScreen(
         Column(
             Modifier
                 .padding(padding)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .background(Color.White),
         ) {
-            Column(Modifier.padding(16.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            ) {
                 IpFieldRow(
                     label = "起始 IP",
                     value = start,
                     onValueChange = { start = it },
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(24.dp))
                 IpFieldRow(
                     label = "结束 IP",
                     value = end,
                     onValueChange = { end = it },
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(28.dp))
 
                 Button(
                     onClick = {
@@ -146,12 +166,21 @@ fun IpScanScreen(
                             viewModel.startIpScan(start, end)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp),
+                    shape = RoundedCornerShape(6.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
+                        containerColor = ScanRed,
+                        contentColor = Color.White,
                     ),
+                    contentPadding = PaddingValues(0.dp),
                 ) {
-                    Text(if (state.scanning) "停止扫描" else "重新扫描")
+                    Text(
+                        if (state.scanning) "停止扫描" else "重新扫描",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
 
                 if (state.scanning) {
@@ -159,12 +188,14 @@ fun IpScanScreen(
                     LinearProgressIndicator(
                         progress = { state.progress },
                         modifier = Modifier.fillMaxWidth(),
+                        color = ScanRed,
+                        trackColor = FillColor,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "已扫描 ${state.done} / ${state.total}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        color = TextSecondary,
                     )
                 }
 
@@ -172,57 +203,79 @@ fun IpScanScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        color = ScanRed,
                     )
                 }
+
+                Spacer(Modifier.height(16.dp))
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                modifier = Modifier
+            HorizontalDivider(color = DividerColor)
+
+            Column(
+                Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
             ) {
-                Column(
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "扫描结果",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                )
+                Spacer(Modifier.height(14.dp))
+                Box(
                     Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(FillColor)
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "扫描结果",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
                         "在线总数：${state.onlineCount}",
-                        style = MaterialTheme.typography.headlineSmall,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
                     )
                 }
-            }
+                Spacer(Modifier.height(22.dp))
 
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                LegendItem(OnlineColor, "在线")
-                LegendItem(OfflineColor, "空闲")
-                LegendItem(UnscannedColor, "未扫描")
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .width(3.dp)
+                            .height(15.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(ScanRed),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "图形视图",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    LegendItem(OnlineColor, "在线")
+                    Spacer(Modifier.width(12.dp))
+                    LegendItem(OfflineColor, "空闲")
+                    Spacer(Modifier.width(12.dp))
+                    LegendItem(UnscannedColor, "未扫描")
+                }
+                Spacer(Modifier.height(12.dp))
             }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
             if (sections.isEmpty()) {
                 Text(
                     "输入起止 IP 后点击重新扫描",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 14.sp,
+                    color = TextSecondary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -305,19 +358,19 @@ private fun IpFieldRow(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.width(76.dp),
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = TextPrimary,
+            modifier = Modifier.width(80.dp),
         )
+        Spacer(Modifier.weight(1f))
         Row(
             modifier = Modifier
-                .weight(1f)
-                .height(52.dp)
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outline,
-                    shape = RoundedCornerShape(4.dp),
-                )
-                .padding(horizontal = 8.dp),
+                .width(152.dp)
+                .height(30.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(FillColor)
+                .padding(horizontal = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             octets.forEachIndexed { index, octet ->
@@ -352,19 +405,19 @@ private fun IpFieldRow(
                             }
                         },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
                         textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = Color(0xFF333333),
                     ),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    cursorBrush = SolidColor(ScanRed),
                     decorationBox = { innerTextField ->
                         Box(contentAlignment = Alignment.Center) {
                             if (octet.isEmpty()) {
                                 Text(
                                     "0",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                    fontSize = 16.sp,
+                                    color = Color(0xFFBDBDBD),
                                 )
                             }
                             innerTextField()
@@ -374,8 +427,8 @@ private fun IpFieldRow(
                 if (index < 3) {
                     Text(
                         ".",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 16.sp,
+                        color = Color(0xFF999999),
                     )
                 }
             }
@@ -395,12 +448,12 @@ private fun LegendItem(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
-                .size(12.dp)
+                .size(11.dp)
                 .clip(RoundedCornerShape(3.dp))
                 .background(color),
         )
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.width(5.dp))
+        Text(label, fontSize = 13.sp, color = TextPrimary)
     }
 }
 
@@ -409,19 +462,21 @@ private fun SectionHeader(section: SubnetSection) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             "IP 地址: ${section.base}.X",
-            style = MaterialTheme.typography.bodySmall,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
+            color = TextPrimary,
         )
         Spacer(Modifier.weight(1f))
         Text(
             "在线数: ${section.online}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextPrimary,
         )
     }
 }
@@ -437,7 +492,7 @@ private fun IpRow(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         repeat(10) { index ->
             val octet = octets.getOrNull(index)
@@ -460,7 +515,7 @@ private fun IpRow(
                     Modifier
                         .weight(1f)
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(3.dp))
                         .background(background)
                         .clickable(enabled = result?.online == true) {
                             result?.let(onSelect)
@@ -470,7 +525,7 @@ private fun IpRow(
                     Text(
                         octet.toString(),
                         color = textColor,
-                        fontSize = 11.sp,
+                        fontSize = 13.sp,
                     )
                 }
             }

@@ -1,5 +1,6 @@
 package com.yitiaoshi.core.scan
 
+import com.yitiaoshi.core.util.Ip
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
@@ -20,8 +21,8 @@ data class IpScanResult(
  */
 class IpScanner(
     private val ports: IntArray = DEFAULT_PORTS,
-    private val connectTimeoutMs: Int = 300,
-    private val concurrency: Int = 64,
+    private val connectTimeoutMs: Int = 250,
+    private val concurrency: Int = 128,
 ) {
 
     @Volatile
@@ -69,6 +70,42 @@ class IpScanner(
 
         workers.forEach { runCatching { it.join() } }
         return results.values.toList()
+    }
+
+    /**
+     * 按起止 IP 扫描，不预先展开整个列表，适合 /16、/8 这类大范围。
+     * index 是相对起始 IP 的偏移，回调可能来自多个工作线程。
+     */
+    fun scanRange(
+        startIp: Long,
+        endIp: Long,
+        onResult: (index: Int, result: IpScanResult) -> Unit,
+    ) {
+        val totalLong = endIp - startIp + 1
+        if (totalLong <= 0) return
+        val total = totalLong.toInt()
+
+        val next = AtomicInteger(0)
+        val workers = ArrayList<Thread>()
+        val workerCount = concurrency.coerceIn(1, total)
+
+        repeat(workerCount) {
+            val worker = Thread {
+                while (!cancelled) {
+                    val index = next.getAndIncrement()
+                    if (index >= total) break
+                    val ip = Ip.fromLong(startIp + index)
+                    onResult(index, probe(ip))
+                }
+            }.apply {
+                isDaemon = true
+                name = "ip-scan-$it"
+                start()
+            }
+            workers.add(worker)
+        }
+
+        workers.forEach { runCatching { it.join() } }
     }
 
     private fun probe(ip: String): IpScanResult {

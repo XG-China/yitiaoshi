@@ -32,7 +32,9 @@ import com.yitiaoshi.core.vigi.VigiOpenApiClient
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicLongArray
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -85,15 +87,29 @@ data class IpScanUiState(
     val scanning: Boolean = false,
     val startIp: String = "",
     val endIp: String = "",
+    val startLong: Long = 0L,
     val done: Int = 0,
     val total: Int = 0,
-    val results: Map<String, IpScanResult> = emptyMap(),
+    val online: Map<String, IpScanResult> = emptyMap(),
+    val subnetOnline: Map<String, Int> = emptyMap(),
+    val scanned: AtomicLongArray = AtomicLongArray(0),
+    val version: Int = 0,
     val error: String? = null,
 ) {
-    val onlineCount: Int get() = results.values.count { it.online }
+    val onlineCount: Int get() = online.size
 
     val progress: Float
         get() = if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f)
+
+    /** 该 IP 是否已经扫描过（与扫描起点做偏移，用位图省内存）。 */
+    fun isScanned(ip: String): Boolean {
+        val value = Ip.toLong(ip) ?: return false
+        val index = value - startLong
+        if (index < 0 || index >= total) return false
+        val word = (index ushr 6).toInt()
+        if (word < 0 || word >= scanned.length()) return false
+        return (scanned.get(word) and (1L shl (index and 63L).toInt())) != 0L
+    }
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -129,20 +145,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 跨网段弹窗默认值：手机当前 /24 网段。 */
+    /** 跨网段弹窗默认值：手机当前 /24 网段，每次读取当前网卡。 */
     fun suggestedSubnet(): String {
-        if (!localSubnetResolved) {
-            localSubnetCidr = detectLocalSubnet()
-            localSubnetResolved = true
-        }
+        val base = currentSubnetBase() ?: return localSubnetCidr
+        localSubnetCidr = "$base.0/24"
+        localSubnetResolved = true
         return localSubnetCidr
     }
 
-    private fun detectLocalSubnet(): String {
-        val iface = NetInterfaces.ipv4().firstOrNull() ?: return "192.168.0.0/24"
+    /** 当前局域网 /24 的主机位前缀，例如 192.168.1；没有可用网卡时返回 null。 */
+    private fun currentSubnetBase(): String? {
+        val iface = NetInterfaces.ipv4().firstOrNull() ?: return null
         val parts = iface.hostAddress.split('.')
-        return if (parts.size == 4) "${parts[0]}.${parts[1]}.${parts[2]}.0/24" else "192.168.0.0/24"
+        return if (parts.size == 4) "${parts[0]}.${parts[1]}.${parts[2]}" else null
     }
+
+    private fun detectLocalSubnet(): String =
+        currentSubnetBase()?.let { "$it.0/24" } ?: "192.168.0.0/24"
 
     // ------------------------------------------------------------ 本地资料
 
@@ -591,11 +610,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ------------------------------------------------------------ IP 扫描
 
-    /** 默认扫描手机当前 /24 网段的 1-254。 */
+    /** 默认扫描手机当前 /24 网段：x.y.z.1 - x.y.z.255；每次进入页面重新检测。 */
     fun suggestedIpRange(): Pair<String, String> {
-        val subnet = suggestedSubnet()
-        val base = subnet.substringBeforeLast('.')
-        return "$base.1" to "$base.254"
+        val base = currentSubnetBase() ?: return "" to ""
+        return "$base.1" to "$base.255"
     }
 
     fun startIpScan(start: String, end: String) {
@@ -603,31 +621,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val from = start.trim()
         val to = end.trim()
-        if (!Ip.isValid(from) || !Ip.isValid(to)) {
+        val startLong = Ip.toLong(from)
+        val endLong = Ip.toLong(to)
+        if (startLong == null || endLong == null) {
             _ipScan.update { it.copy(error = "起止 IP 格式不正确") }
             return
         }
-
-        val targets = IpRange.parse("$from-$to").getOrElse { error ->
-            _ipScan.update { it.copy(error = error.message ?: "IP 范围不正确") }
+        if (endLong < startLong) {
+            _ipScan.update { it.copy(error = "结束 IP 不能小于起始 IP") }
             return
         }
-        if (targets.size > MAX_IP_SCAN) {
+        val totalLong = endLong - startLong + 1
+        if (totalLong > MAX_IP_SCAN) {
             _ipScan.update { it.copy(error = "单次最多扫描 $MAX_IP_SCAN 个地址") }
             return
         }
+        val total = totalLong.toInt()
 
-        _ipScan.update {
-            it.copy(
-                scanning = true,
-                startIp = from,
-                endIp = to,
-                done = 0,
-                total = targets.size,
-                results = emptyMap(),
-                error = null,
-            )
-        }
+        val scanned = AtomicLongArray((total + 63) / 64)
+        val online = ConcurrentHashMap<String, IpScanResult>()
+        val subnetOnline = ConcurrentHashMap<String, Int>()
+        val progress = AtomicInteger(0)
+
+        _ipScan.value = IpScanUiState(
+            scanning = true,
+            startIp = from,
+            endIp = to,
+            startLong = startLong,
+            done = 0,
+            total = total,
+            online = online,
+            subnetOnline = subnetOnline,
+            scanned = scanned,
+            version = 0,
+            error = null,
+        )
 
         ipScanJob = viewModelScope.launch {
             val scanner = IpScanner()
@@ -635,18 +663,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val pending = ConcurrentHashMap<String, IpScanResult>()
             val flusher = launch {
                 while (isActive) {
-                    delay(120)
-                    flushIpScan(pending)
+                    delay(150)
+                    flushIpScan(pending, online, subnetOnline, progress)
                 }
             }
 
             try {
                 withContext(Dispatchers.IO) {
-                    scanner.scan(
-                        targets = targets,
-                        onResult = { result -> pending[result.ip] = result },
-                        onProgress = { done, total ->
-                            _ipScan.update { it.copy(done = done, total = total) }
+                    scanner.scanRange(
+                        startIp = startLong,
+                        endIp = endLong,
+                        onResult = { index, result ->
+                            val word = (index ushr 6).toInt()
+                            val mask = 1L shl (index and 63).toInt()
+                            scanned.getAndUpdate(word) { it or mask }
+                            if (result.online) pending[result.ip] = result
+                            progress.incrementAndGet()
                         },
                     )
                 }
@@ -656,18 +688,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _ipScan.update { it.copy(error = t.message ?: "扫描失败") }
             } finally {
                 flusher.cancel()
-                flushIpScan(pending)
-                if (ipScanner === scanner) ipScanner = null
-                if (isActive) _ipScan.update { it.copy(scanning = false) }
+                if (ipScanner === scanner) {
+                    flushIpScan(pending, online, subnetOnline, progress)
+                    ipScanner = null
+                    if (isActive) _ipScan.update { it.copy(scanning = false, done = it.total) }
+                }
             }
         }
     }
 
-    private fun flushIpScan(pending: ConcurrentHashMap<String, IpScanResult>) {
-        if (pending.isEmpty()) return
-        val batch = HashMap(pending)
-        pending.clear()
-        _ipScan.update { it.copy(results = it.results + batch) }
+    private fun flushIpScan(
+        pending: ConcurrentHashMap<String, IpScanResult>,
+        online: ConcurrentHashMap<String, IpScanResult>,
+        subnetOnline: ConcurrentHashMap<String, Int>,
+        progress: AtomicInteger,
+    ) {
+        if (pending.isNotEmpty()) {
+            val batch = HashMap(pending)
+            pending.clear()
+            batch.values.forEach { result ->
+                online[result.ip] = result
+                val base = result.ip.substringBeforeLast('.')
+                subnetOnline[base] = (subnetOnline[base] ?: 0) + 1
+            }
+        }
+        val done = progress.get()
+        _ipScan.update { it.copy(done = done, version = it.version + 1) }
     }
 
     fun cancelIpScan() {
@@ -1272,6 +1318,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val PROGRESS_INTERVAL_MS = 250L
         private const val BATCH_INTERVAL_MS = 150L
         private const val MAX_BATCH = 100
-        private const val MAX_IP_SCAN = 1024
+        private const val MAX_IP_SCAN = 16_777_216
     }
 }

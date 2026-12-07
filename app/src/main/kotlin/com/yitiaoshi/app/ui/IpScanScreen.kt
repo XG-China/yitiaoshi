@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,11 +74,10 @@ private val DividerColor = Color(0xFFEEEEEE)
 private val TextPrimary = Color(0xFF171717)
 private val TextSecondary = Color(0xFF666666)
 
-private data class SubnetSection(
-    val base: String,
-    val online: Int,
-    val rows: List<List<Int>>,
-)
+private const val MAX_OCTET = 255
+private const val ROWS_PER_SUBNET = 26
+private const val ITEMS_PER_SUBNET = ROWS_PER_SUBNET + 1
+private const val LARGE_SCAN_WARNING = 4096L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,16 +92,17 @@ fun IpScanScreen(
     var end by rememberSaveable { mutableStateOf(defaultEnd) }
     var selected by remember { mutableStateOf<IpScanResult?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var pendingRange by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    LaunchedEffect(Unit) {
-        if (!state.scanning && state.total == 0) {
-            viewModel.startIpScan(defaultStart, defaultEnd)
-        }
-    }
+    val hasScanned = state.total > 0
+    val requestedCount = remember(start, end) { rangeCount(start, end) }
 
-    val sections = remember(state.startIp, state.endIp, state.results) {
-        buildSections(state.startIp, state.endIp, state.results)
-    }
+    val gridStart = Ip.toLong(state.startIp)
+    val gridEnd = Ip.toLong(state.endIp)
+    val validGrid = gridStart != null && gridEnd != null && gridEnd >= gridStart
+    val firstSubnet = if (validGrid) gridStart!! and 0xFFFFFF00L else 0L
+    val lastSubnet = if (validGrid) gridEnd!! and 0xFFFFFF00L else -1L
+    val subnetCount = if (validGrid) (((lastSubnet - firstSubnet) / 256) + 1).toInt() else 0
 
     Scaffold(
         containerColor = Color.White,
@@ -156,14 +154,24 @@ fun IpScanScreen(
                     value = end,
                     onValueChange = { end = it },
                 )
+
+                if (start.isBlank() || end.isBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "未检测到当前局域网，请手动填写起止 IP",
+                        fontSize = 12.sp,
+                        color = TextSecondary,
+                    )
+                }
+
                 Spacer(Modifier.height(28.dp))
 
                 Button(
                     onClick = {
-                        if (state.scanning) {
-                            viewModel.cancelIpScan()
-                        } else {
-                            viewModel.startIpScan(start, end)
+                        when {
+                            state.scanning -> viewModel.cancelIpScan()
+                            requestedCount > LARGE_SCAN_WARNING -> pendingRange = start to end
+                            else -> viewModel.startIpScan(start, end)
                         }
                     },
                     modifier = Modifier
@@ -177,7 +185,11 @@ fun IpScanScreen(
                     contentPadding = PaddingValues(0.dp),
                 ) {
                     Text(
-                        if (state.scanning) "停止扫描" else "重新扫描",
+                        when {
+                            state.scanning -> "停止扫描"
+                            !hasScanned -> "开始扫描"
+                            else -> "重新扫描"
+                        },
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -211,103 +223,143 @@ fun IpScanScreen(
                 Spacer(Modifier.height(16.dp))
             }
 
-            HorizontalDivider(color = DividerColor)
-
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-            ) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "扫描结果",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary,
-                )
-                Spacer(Modifier.height(14.dp))
+            if (!hasScanned) {
+                HorizontalDivider(color = DividerColor)
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(FillColor)
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "在线总数：${state.onlineCount}",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary,
-                    )
-                }
-                Spacer(Modifier.height(22.dp))
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier
-                            .width(3.dp)
-                            .height(15.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(ScanRed),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "图形视图",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    LegendItem(OnlineColor, "在线")
-                    Spacer(Modifier.width(12.dp))
-                    LegendItem(OfflineColor, "空闲")
-                    Spacer(Modifier.width(12.dp))
-                    LegendItem(UnscannedColor, "未扫描")
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-
-            if (sections.isEmpty()) {
-                Text(
-                    "输入起止 IP 后点击重新扫描",
-                    fontSize = 14.sp,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
+                        .weight(1f)
+                        .background(FillColor),
                 )
             } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                HorizontalDivider(color = DividerColor)
+
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                 ) {
-                    sections.forEach { section ->
-                        item(key = "h-${section.base}") {
-                            SectionHeader(section)
-                        }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "扫描结果",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(FillColor)
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "在线总数：${state.onlineCount}",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                        )
+                    }
+                    Spacer(Modifier.height(22.dp))
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .width(3.dp)
+                                .height(15.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(ScanRed),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "图形视图",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        LegendItem(OnlineColor, "在线")
+                        Spacer(Modifier.width(12.dp))
+                        LegendItem(OfflineColor, "空闲")
+                        Spacer(Modifier.width(12.dp))
+                        LegendItem(UnscannedColor, "未扫描")
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                if (subnetCount <= 0) {
+                    Text(
+                        "输入起止 IP 后点击重新扫描",
+                        fontSize = 14.sp,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(32.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
                         items(
-                            items = section.rows,
-                            key = { row -> "r-${section.base}-${row.firstOrNull() ?: 0}" },
-                        ) { row ->
-                            IpRow(
-                                base = section.base,
-                                octets = row,
-                                results = state.results,
-                                onSelect = { selected = it },
-                            )
-                        }
-                        item(key = "s-${section.base}") {
-                            Spacer(Modifier.height(10.dp))
+                            count = subnetCount * ITEMS_PER_SUBNET,
+                            key = { it },
+                        ) { itemIndex ->
+                            val subnetIndex = itemIndex / ITEMS_PER_SUBNET
+                            val within = itemIndex % ITEMS_PER_SUBNET
+                            val subnet = firstSubnet + subnetIndex * 256L
+                            val base = Ip.fromLong(subnet).substringBeforeLast('.')
+
+                            if (within == 0) {
+                                SectionHeader(
+                                    base = base,
+                                    online = state.subnetOnline[base] ?: 0,
+                                )
+                            } else {
+                                val firstOctet = (within - 1) * 10 + 1
+                                val lastOctet = minOf(within * 10, MAX_OCTET)
+                                IpRow(
+                                    base = base,
+                                    octets = firstOctet..lastOctet,
+                                    state = state,
+                                    onSelect = { selected = it },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    pendingRange?.let { (rangeStart, rangeEnd) ->
+        AlertDialog(
+            onDismissRequest = { pendingRange = null },
+            title = { Text("扫描大范围") },
+            text = {
+                Text(
+                    "该范围包含 ${"%,d".format(requestedCount)} 个地址，" +
+                        "扫描可能需要较长时间，期间可随时停止。确定开始？",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRange = null
+                        viewModel.startIpScan(rangeStart, rangeEnd)
+                    },
+                ) { Text("开始扫描") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRange = null }) { Text("取消") }
+            },
+        )
     }
 
     selected?.let { result ->
@@ -380,7 +432,7 @@ private fun IpFieldRow(
                         val digits = raw.filter(Char::isDigit).take(3)
                         val safe = when {
                             digits.isEmpty() -> ""
-                            digits.toInt() > 255 -> "255"
+                            digits.toInt() > MAX_OCTET -> MAX_OCTET.toString()
                             else -> digits
                         }
                         val updated = octets.toMutableList().apply { set(index, safe) }
@@ -443,6 +495,12 @@ private fun String.toOctets(): List<String> {
     return parts
 }
 
+private fun rangeCount(start: String, end: String): Long {
+    val from = Ip.toLong(start) ?: return 0L
+    val to = Ip.toLong(end) ?: return 0L
+    return if (to >= from) to - from + 1 else 0L
+}
+
 @Composable
 private fun LegendItem(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -458,7 +516,7 @@ private fun LegendItem(color: Color, label: String) {
 }
 
 @Composable
-private fun SectionHeader(section: SubnetSection) {
+private fun SectionHeader(base: String, online: Int) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -466,14 +524,14 @@ private fun SectionHeader(section: SubnetSection) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "IP 地址: ${section.base}.X",
+            "IP 地址: $base.X",
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             color = TextPrimary,
         )
         Spacer(Modifier.weight(1f))
         Text(
-            "在线数: ${section.online}",
+            "在线数: $online",
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             color = TextPrimary,
@@ -484,8 +542,8 @@ private fun SectionHeader(section: SubnetSection) {
 @Composable
 private fun IpRow(
     base: String,
-    octets: List<Int>,
-    results: Map<String, IpScanResult>,
+    octets: IntRange,
+    state: IpScanUiState,
     onSelect: (IpScanResult) -> Unit,
 ) {
     Row(
@@ -495,20 +553,22 @@ private fun IpRow(
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         repeat(10) { index ->
-            val octet = octets.getOrNull(index)
-            if (octet == null) {
+            val octet = octets.first + index
+            if (octet > octets.last) {
                 Spacer(Modifier.weight(1f))
             } else {
-                val result = results["$base.$octet"]
+                val ip = "$base.$octet"
+                val result = state.online[ip]
+                val scanned = state.isScanned(ip)
                 val background = when {
-                    result == null -> UnscannedColor
-                    result.online -> OnlineColor
-                    else -> OfflineColor
+                    result != null -> OnlineColor
+                    scanned -> OfflineColor
+                    else -> UnscannedColor
                 }
                 val textColor = when {
-                    result == null -> UnscannedText
-                    result.online -> OnlineText
-                    else -> OfflineText
+                    result != null -> OnlineText
+                    scanned -> OfflineText
+                    else -> UnscannedText
                 }
 
                 Box(
@@ -517,7 +577,7 @@ private fun IpRow(
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(3.dp))
                         .background(background)
-                        .clickable(enabled = result?.online == true) {
+                        .clickable(enabled = result != null) {
                             result?.let(onSelect)
                         },
                     contentAlignment = Alignment.Center,
@@ -531,38 +591,4 @@ private fun IpRow(
             }
         }
     }
-}
-
-private fun buildSections(
-    startIp: String,
-    endIp: String,
-    results: Map<String, IpScanResult>,
-): List<SubnetSection> {
-    val start = Ip.toLong(startIp) ?: return emptyList()
-    val end = Ip.toLong(endIp) ?: return emptyList()
-    if (end < start) return emptyList()
-
-    val sections = ArrayList<SubnetSection>()
-    var subnet = start and 0xFFFFFF00L
-    val lastSubnet = end and 0xFFFFFF00L
-
-    while (subnet <= lastSubnet) {
-        val base = Ip.fromLong(subnet).substringBeforeLast('.')
-        var online = 0
-        for (octet in 1..254) {
-            val value = subnet + octet
-            if (value in start..end && results["$base.$octet"]?.online == true) {
-                online++
-            }
-        }
-        sections.add(
-            SubnetSection(
-                base = base,
-                online = online,
-                rows = (1..254).chunked(10),
-            ),
-        )
-        subnet += 256
-    }
-    return sections
 }

@@ -24,10 +24,13 @@ import com.yitiaoshi.core.onvif.OnvifProfile
 import com.yitiaoshi.core.onvif.OnvifPtzInfo
 import com.yitiaoshi.core.onvif.SnapshotClient
 import com.yitiaoshi.core.rtsp.Rtsp
+import com.yitiaoshi.core.scan.IpScanResult
+import com.yitiaoshi.core.scan.IpScanner
 import com.yitiaoshi.core.util.Ip
 import com.yitiaoshi.core.util.IpRange
 import com.yitiaoshi.core.vigi.VigiOpenApiClient
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -78,6 +81,21 @@ data class MainUiState(
         get() = if (subnetTotal <= 0) 0f else (subnetDone.toFloat() / subnetTotal).coerceIn(0f, 1f)
 }
 
+data class IpScanUiState(
+    val scanning: Boolean = false,
+    val startIp: String = "",
+    val endIp: String = "",
+    val done: Int = 0,
+    val total: Int = 0,
+    val results: Map<String, IpScanResult> = emptyMap(),
+    val error: String? = null,
+) {
+    val onlineCount: Int get() = results.values.count { it.online }
+
+    val progress: Float
+        get() = if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f)
+}
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val store = DeviceStore(application)
@@ -89,21 +107,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var subnetScanner: UnicastDiscovery? = null
     private var batchJob: Job? = null
 
+    private val _ipScan = MutableStateFlow(IpScanUiState())
+    val ipScan: StateFlow<IpScanUiState> = _ipScan.asStateFlow()
+    private var ipScanJob: Job? = null
+    private var ipScanner: IpScanner? = null
+
     @Volatile
     private var batchCancelled = false
 
     @Volatile
     private var localSubnetCidr: String = "192.168.0.0/24"
 
+    @Volatile
+    private var localSubnetResolved = false
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             store.preload()
             localSubnetCidr = detectLocalSubnet()
+            localSubnetResolved = true
         }
     }
 
     /** 跨网段弹窗默认值：手机当前 /24 网段。 */
-    fun suggestedSubnet(): String = localSubnetCidr
+    fun suggestedSubnet(): String {
+        if (!localSubnetResolved) {
+            localSubnetCidr = detectLocalSubnet()
+            localSubnetResolved = true
+        }
+        return localSubnetCidr
+    }
 
     private fun detectLocalSubnet(): String {
         val iface = NetInterfaces.ipv4().firstOrNull() ?: return "192.168.0.0/24"
@@ -554,6 +587,100 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun defaultOnvifXAddr(vendor: Vendor, ip: String): String = when (vendor) {
         Vendor.TPLINK -> "http://$ip:2020/onvif/device_service"
         else -> "http://$ip/onvif/device_service"
+    }
+
+    // ------------------------------------------------------------ IP 扫描
+
+    /** 默认扫描手机当前 /24 网段的 1-254。 */
+    fun suggestedIpRange(): Pair<String, String> {
+        val subnet = suggestedSubnet()
+        val base = subnet.substringBeforeLast('.')
+        return "$base.1" to "$base.254"
+    }
+
+    fun startIpScan(start: String, end: String) {
+        if (_ipScan.value.scanning) return
+
+        val from = start.trim()
+        val to = end.trim()
+        if (!Ip.isValid(from) || !Ip.isValid(to)) {
+            _ipScan.update { it.copy(error = "起止 IP 格式不正确") }
+            return
+        }
+
+        val targets = IpRange.parse("$from-$to").getOrElse { error ->
+            _ipScan.update { it.copy(error = error.message ?: "IP 范围不正确") }
+            return
+        }
+        if (targets.size > MAX_IP_SCAN) {
+            _ipScan.update { it.copy(error = "单次最多扫描 $MAX_IP_SCAN 个地址") }
+            return
+        }
+
+        _ipScan.update {
+            it.copy(
+                scanning = true,
+                startIp = from,
+                endIp = to,
+                done = 0,
+                total = targets.size,
+                results = emptyMap(),
+                error = null,
+            )
+        }
+
+        ipScanJob = viewModelScope.launch {
+            val scanner = IpScanner()
+            ipScanner = scanner
+            val pending = ConcurrentHashMap<String, IpScanResult>()
+            val flusher = launch {
+                while (isActive) {
+                    delay(120)
+                    flushIpScan(pending)
+                }
+            }
+
+            try {
+                withContext(Dispatchers.IO) {
+                    scanner.scan(
+                        targets = targets,
+                        onResult = { result -> pending[result.ip] = result },
+                        onProgress = { done, total ->
+                            _ipScan.update { it.copy(done = done, total = total) }
+                        },
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                _ipScan.update { it.copy(error = t.message ?: "扫描失败") }
+            } finally {
+                flusher.cancel()
+                flushIpScan(pending)
+                if (ipScanner === scanner) ipScanner = null
+                if (isActive) _ipScan.update { it.copy(scanning = false) }
+            }
+        }
+    }
+
+    private fun flushIpScan(pending: ConcurrentHashMap<String, IpScanResult>) {
+        if (pending.isEmpty()) return
+        val batch = HashMap(pending)
+        pending.clear()
+        _ipScan.update { it.copy(results = it.results + batch) }
+    }
+
+    fun cancelIpScan() {
+        ipScanner?.cancel()
+        ipScanJob?.cancel()
+        ipScanJob = null
+        ipScanner = null
+        _ipScan.update { it.copy(scanning = false) }
+    }
+
+    /** 把扫描到的在线 IP 交给手动添加流程，探测协议后进入设备列表。 */
+    fun addScannedDevice(ip: String) {
+        addDeviceByIp(ip, "", "")
     }
 
     // ------------------------------------------------------------ 批量下发
@@ -1145,5 +1272,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val PROGRESS_INTERVAL_MS = 250L
         private const val BATCH_INTERVAL_MS = 150L
         private const val MAX_BATCH = 100
+        private const val MAX_IP_SCAN = 1024
     }
 }

@@ -1,4 +1,4 @@
-# 易调试（YiTiaoShi）v1.1.0
+# 易调试（YiTiaoShi）v1.2.0
 
 [![GitHub](https://img.shields.io/badge/GitHub-XG--China%2Fyitiaoshi-blue)](https://github.com/XG-China/yitiaoshi)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -17,13 +17,14 @@
 
 更多截图见 [docs/screenshots](docs/screenshots/)。
 
-## v1.1 功能
+## v1.2 功能
 
 **发现**
 
 - ONVIF WS-Discovery、海康 SADP、大华 DHIP、VIGI ODP 四种协议并行扫描
 - 未激活、未开 ONVIF、Web 关闭的设备都能发现；VIGI 开启 OpenAPI 后即使 ONVIF 关闭也能通过 ODP 发现
 - 跨网段搜索：单播 WS-Discovery + SADP 单播 + TCP 端口探测 + HTTP 指纹，可选 ONVIF 账号补全
+- IP 扫描：起止 IP、在线总数、按 /24 图形网格、开放端口查看、一键加入设备列表
 - 搜索、按收藏过滤、备注显示
 
 **激活**

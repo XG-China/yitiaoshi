@@ -29,7 +29,7 @@ object NetInterfaces {
 
         for (nif in interfaces) {
             runCatching {
-                if (!nif.isUp || nif.isLoopback || nif.isPointToPoint) return@runCatching
+                if (!nif.isUp || nif.isLoopback) return@runCatching
                 val name = nif.name.lowercase()
                 if (IGNORED_PREFIXES.any { name.startsWith(it) }) return@runCatching
 

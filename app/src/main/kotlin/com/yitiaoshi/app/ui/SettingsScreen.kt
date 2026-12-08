@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import com.yitiaoshi.app.BuildConfig
 import com.yitiaoshi.core.net.NetInterfaces
 import kotlinx.coroutines.launch
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,18 +68,23 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val localNetwork = remember { NetInterfaces.localNetworkInfo() }
-    val gateway = remember(localNetwork) {
+    val gateways = remember(localNetwork) {
         localNetwork?.let { info ->
             runCatching {
                 val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                cm.allNetworks.firstNotNullOfOrNull { network ->
-                    val link = cm.getLinkProperties(network)
-                    if (link?.interfaceName == info.interfaceName) {
-                        link.routes.firstOrNull { it.isDefaultRoute }?.gateway?.hostAddress
-                    } else {
-                        null
+                var ipv4: String? = null
+                var ipv6: String? = null
+                for (network in cm.allNetworks) {
+                    val link = cm.getLinkProperties(network) ?: continue
+                    if (link.interfaceName != info.interfaceName) continue
+                    for (route in link.routes) {
+                        if (!route.isDefaultRoute) continue
+                        val gateway = route.gateway ?: continue
+                        if (gateway is Inet4Address && ipv4 == null) ipv4 = gateway.hostAddress
+                        if (gateway is Inet6Address && ipv6 == null) ipv6 = gateway.hostAddress
                     }
                 }
+                Gateways(ipv4, ipv6)
             }.getOrNull()
         }
     }
@@ -230,16 +237,37 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                     AboutRow("系统版本", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                    if (localNetwork != null) {
-                        AboutRow("本机 IP", localNetwork.ipv4)
+                    if (localNetwork == null) {
+                        AboutRow("本机 IP", "未连接局域网")
+                    } else {
+                        val ipv4 = localNetwork.ipv4
+                        AboutSection("IPv4")
+                        if (ipv4 != null) {
+                            AboutRow("地址", ipv4.address)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            AboutRow("子网掩码", "${ipv4.netmask} (/${ipv4.prefixLength})")
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            AboutRow("网关", gateways?.ipv4 ?: "未获取")
+                        } else {
+                            AboutRow("地址", "未获取")
+                        }
                         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                        AboutRow("子网掩码", "${localNetwork.netmask} (/${localNetwork.prefixLength})")
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                        AboutRow("网关", gateway ?: localNetwork.gateway ?: "未获取")
+                        AboutSection("IPv6")
+                        if (localNetwork.ipv6.isEmpty()) {
+                            AboutRow("地址", "未获取")
+                        } else {
+                            AboutRow(
+                                "地址",
+                                localNetwork.ipv6.joinToString("\n") {
+                                    "${it.address}/${it.prefixLength}" +
+                                        if (it.linkLocal) "（本地）" else ""
+                                },
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            AboutRow("网关", gateways?.ipv6 ?: "未获取")
+                        }
                         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         AboutRow("网络接口", localNetwork.interfaceName)
-                    } else {
-                        AboutRow("本机 IP", "未连接局域网")
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                     AboutRow("支持协议", "ONVIF / 海康 SADP / 大华 DHIP / TP-LINK")
@@ -283,6 +311,18 @@ fun SettingsScreen(
         InfoDialog(message = it, onDismiss = { message = null })
     }
 }
+
+@Composable
+private fun AboutSection(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+    )
+}
+
+private data class Gateways(val ipv4: String?, val ipv6: String?)
 
 @Composable
 private fun AboutRow(label: String, value: String) {

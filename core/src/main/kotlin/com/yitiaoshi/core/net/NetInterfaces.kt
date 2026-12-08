@@ -1,8 +1,8 @@
 package com.yitiaoshi.core.net
 
 import com.yitiaoshi.core.util.Ip
-import java.io.File
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.NetworkInterface
 
 /** 本机一块可用的 IPv4 网卡。 */
@@ -14,13 +14,23 @@ data class LocalInterface(
     val hostAddress: String get() = address.hostAddress ?: ""
 }
 
-/** 关于页展示的本机网络信息。 */
-data class LocalNetworkInfo(
-    val interfaceName: String,
-    val ipv4: String,
+data class LocalIpv4Address(
+    val address: String,
     val prefixLength: Int,
     val netmask: String,
-    val gateway: String?,
+)
+
+data class LocalIpv6Address(
+    val address: String,
+    val prefixLength: Int,
+    val linkLocal: Boolean,
+)
+
+/** 关于页展示的本机网络信息，IPv4 / IPv6 分开。 */
+data class LocalNetworkInfo(
+    val interfaceName: String,
+    val ipv4: LocalIpv4Address?,
+    val ipv6: List<LocalIpv6Address>,
 )
 
 object NetInterfaces {
@@ -70,35 +80,47 @@ object NetInterfaces {
         }
     }
 
+    /** 指定网卡的 IPv6 地址（含链路本地），全局地址排在前面。 */
+    fun ipv6For(interfaceName: String? = null): List<LocalIpv6Address> {
+        val result = LinkedHashSet<LocalIpv6Address>()
+        val interfaces = runCatching { NetworkInterface.getNetworkInterfaces() }.getOrNull() ?: return emptyList()
+
+        for (nif in interfaces) {
+            runCatching {
+                if (!nif.isUp || nif.isLoopback) return@runCatching
+                if (interfaceName != null && nif.name != interfaceName) return@runCatching
+
+                for (interfaceAddress in nif.interfaceAddresses) {
+                    val address = interfaceAddress.address
+                    if (address is Inet6Address && !address.isLoopbackAddress && !address.isMulticastAddress) {
+                        val host = address.hostAddress ?: continue
+                        result.add(
+                            LocalIpv6Address(
+                                address = host.substringBefore('%'),
+                                prefixLength = interfaceAddress.networkPrefixLength.toInt(),
+                                linkLocal = address.isLinkLocalAddress,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        return result.sortedWith(compareBy({ it.linkLocal }, { it.address }))
+    }
+
     /** 关于页用的本机局域网信息，没有可用网卡时返回 null。 */
     fun localNetworkInfo(): LocalNetworkInfo? {
         val iface = ipv4().firstOrNull() ?: return null
         val prefix = iface.prefixLength.coerceIn(0, 32)
         return LocalNetworkInfo(
             interfaceName = iface.name,
-            ipv4 = iface.hostAddress,
-            prefixLength = prefix,
-            netmask = Ip.netmask(prefix),
-            gateway = gatewayFor(iface.name),
+            ipv4 = LocalIpv4Address(
+                address = iface.hostAddress,
+                prefixLength = prefix,
+                netmask = Ip.netmask(prefix),
+            ),
+            ipv6 = ipv6For(iface.name),
         )
     }
-
-    /** 从 /proc/net/route 读取默认网关；受系统限制读不到时返回 null。 */
-    private fun gatewayFor(name: String): String? = runCatching {
-        val route = File("/proc/net/route")
-        if (!route.canRead()) return@runCatching null
-        route.useLines { lines ->
-            lines.drop(1).firstNotNullOfOrNull { line ->
-                val cols = line.trim().split(Regex("\\s+"))
-                if (cols.size >= 3 && cols[0] == name && cols[1] == "00000000") {
-                    val raw = cols[2].toLong(16).toInt()
-                    val value = Integer.reverseBytes(raw).toLong() and 0xFFFFFFFFL
-                    val ip = Ip.fromLong(value)
-                    ip.takeUnless { it == "0.0.0.0" }
-                } else {
-                    null
-                }
-            }
-        }
-    }.getOrNull()
 }

@@ -1,5 +1,8 @@
 package com.yitiaoshi.app.ui
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -42,9 +45,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yitiaoshi.app.BuildConfig
+import com.yitiaoshi.core.net.NetInterfaces
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -59,6 +64,23 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val localNetwork = remember { NetInterfaces.localNetworkInfo() }
+    val gateway = remember(localNetwork) {
+        localNetwork?.let { info ->
+            runCatching {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                cm.allNetworks.firstNotNullOfOrNull { network ->
+                    val link = cm.getLinkProperties(network)
+                    if (link?.interfaceName == info.interfaceName) {
+                        link.routes.firstOrNull { it.isDefaultRoute }?.gateway?.hostAddress
+                    } else {
+                        null
+                    }
+                }
+            }.getOrNull()
+        }
+    }
 
     var username by remember { mutableStateOf(viewModel.defaultUsername()) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -204,6 +226,22 @@ fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     AboutRow("版本", BuildConfig.VERSION_NAME)
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    AboutRow("设备型号", deviceModel())
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    AboutRow("系统版本", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    if (localNetwork != null) {
+                        AboutRow("本机 IP", localNetwork.ipv4)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        AboutRow("子网掩码", "${localNetwork.netmask} (/${localNetwork.prefixLength})")
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        AboutRow("网关", gateway ?: localNetwork.gateway ?: "未获取")
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        AboutRow("网络接口", localNetwork.interfaceName)
+                    } else {
+                        AboutRow("本机 IP", "未连接局域网")
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                     AboutRow("支持协议", "ONVIF / 海康 SADP / 大华 DHIP / TP-LINK")
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                     AboutRow("数据存储", "全部保存在本机，密码使用 Android Keystore 加密")
@@ -257,4 +295,10 @@ private fun AboutRow(label: String, value: String) {
         )
         Text(value, style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+private fun deviceModel(): String {
+    val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+    val model = Build.MODEL
+    return if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model"
 }

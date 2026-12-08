@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Search
@@ -34,6 +35,8 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -82,6 +85,8 @@ fun DeviceListScreen(
     onSelectAll: () -> Unit,
     onBatch: () -> Unit,
     onBatchActivate: () -> Unit,
+    onBatchTimeSync: () -> Unit,
+    onBatchReboot: () -> Unit,
     onOpenSettings: () -> Unit,
     onManualAdd: () -> Unit,
     onToggleFavorite: (Device) -> Unit,
@@ -89,6 +94,7 @@ fun DeviceListScreen(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var showMoreActions by remember { mutableStateOf(false) }
 
     val visibleDevices = remember(state.devices, query, favoritesOnly) {
         state.devices.filter { device ->
@@ -104,10 +110,11 @@ fun DeviceListScreen(
         }
     }
 
-    val hasBatchable = state.devices.any { it.supportsSadpBatch }
+    val hasBatchable = state.devices.any { it.supportsSadpBatch || it.hasOnvif }
     val selectedActivatable = state.devices.any {
         it.ip in state.selected && it.activated == false && it.supportsSadpBatch
     }
+    val selectedSadpCount = state.devices.count { it.ip in state.selected && it.supportsSadpBatch }
 
     Scaffold(
         topBar = {
@@ -123,6 +130,33 @@ fun DeviceListScreen(
                         TextButton(onClick = onSelectAll) { Text("全选") }
                         IconButton(onClick = onBatchActivate, enabled = selectedActivatable) {
                             Icon(Icons.Default.Lock, contentDescription = "批量激活")
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { showMoreActions = true },
+                                enabled = state.selected.isNotEmpty(),
+                            ) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "更多批量操作")
+                            }
+                            DropdownMenu(
+                                expanded = showMoreActions,
+                                onDismissRequest = { showMoreActions = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("批量校时") },
+                                    onClick = {
+                                        showMoreActions = false
+                                        onBatchTimeSync()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("批量重启") },
+                                    onClick = {
+                                        showMoreActions = false
+                                        onBatchReboot()
+                                    },
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -175,11 +209,11 @@ fun DeviceListScreen(
         },
         floatingActionButton = {
             when {
-                state.selectionMode && state.selected.isNotEmpty() -> {
+                state.selectionMode && selectedSadpCount > 0 -> {
                     ExtendedFloatingActionButton(
                         onClick = onBatch,
                         icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        text = { Text("批量改 IP (${state.selected.size})") },
+                        text = { Text("批量改 IP ($selectedSadpCount)") },
                     )
                 }
 
@@ -210,7 +244,7 @@ fun DeviceListScreen(
 
             if (state.selectionMode) {
                 Text(
-                    "仅已获取 MAC 的海康设备可批量改 IP / 激活",
+                    "可勾选支持 SADP / ONVIF 的设备；改 IP 需海康 MAC，校时/重启需 ONVIF 和已保存密码",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -279,11 +313,13 @@ fun DeviceListScreen(
                             device = device,
                             selectionMode = state.selectionMode,
                             selected = device.ip in state.selected,
-                            selectable = device.supportsSadpBatch,
+                            selectable = device.supportsSadpBatch || device.hasOnvif,
                             onToggleFavorite = { onToggleFavorite(device) },
                             onClick = {
                                 if (state.selectionMode) {
-                                    if (device.supportsSadpBatch) onToggleSelection(device.ip)
+                                    if (device.supportsSadpBatch || device.hasOnvif) {
+                                        onToggleSelection(device.ip)
+                                    }
                                 } else {
                                     onDeviceClick(device)
                                 }

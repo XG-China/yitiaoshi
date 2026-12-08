@@ -10,8 +10,10 @@ import com.yitiaoshi.app.net.MulticastLock
 import com.yitiaoshi.core.batch.IpPlanner
 import com.yitiaoshi.core.discover.DiscoveryService
 import com.yitiaoshi.core.discover.UnicastDiscovery
+import com.yitiaoshi.core.hik.HikvisionStorage
 import com.yitiaoshi.core.hik.SadpClient
 import com.yitiaoshi.core.hik.SadpResult
+import com.yitiaoshi.core.hik.StorageInfo
 import com.yitiaoshi.core.model.Device
 import com.yitiaoshi.core.model.DiscoveryProtocol
 import com.yitiaoshi.core.model.NetworkConfig
@@ -26,6 +28,8 @@ import com.yitiaoshi.core.onvif.SnapshotClient
 import com.yitiaoshi.core.rtsp.Rtsp
 import com.yitiaoshi.core.scan.IpScanResult
 import com.yitiaoshi.core.scan.IpScanner
+import com.yitiaoshi.core.scan.PingResult
+import com.yitiaoshi.core.scan.TcpPing
 import com.yitiaoshi.core.util.Ip
 import com.yitiaoshi.core.util.IpRange
 import com.yitiaoshi.core.vigi.VigiOpenApiClient
@@ -55,7 +59,7 @@ data class BatchResult(
     val message: String,
 )
 
-enum class BatchKind { IP, ACTIVATE }
+enum class BatchKind { IP, ACTIVATE, TIME_SYNC, REBOOT }
 
 data class BatchState(
     val running: Boolean = false,
@@ -501,7 +505,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectAll() {
         _state.update { current ->
-            current.copy(selected = current.devices.filter { it.supportsSadpBatch }.map { it.ip }.toSet())
+            current.copy(
+                selected = current.devices
+                    .filter { it.supportsSadpBatch || it.hasOnvif }
+                    .map { it.ip }
+                    .toSet(),
+            )
         }
     }
 
@@ -822,6 +831,76 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         startBatch(items, BatchKind.ACTIVATE)
     }
 
+    fun applyBatchTimeSync(devices: List<Device>) = startOnvifBatch(devices, BatchKind.TIME_SYNC)
+
+    fun applyBatchReboot(devices: List<Device>) = startOnvifBatch(devices, BatchKind.REBOOT)
+
+    private fun startOnvifBatch(devices: List<Device>, kind: BatchKind) {
+        if (_state.value.batch?.running == true) return
+        if (devices.isEmpty()) {
+            _state.update { it.copy(error = "请先选择设备") }
+            return
+        }
+        if (devices.size > MAX_BATCH) {
+            _state.update { it.copy(error = "单次最多操作 $MAX_BATCH 台") }
+            return
+        }
+
+        batchCancelled = false
+        _state.update {
+            it.copy(batch = BatchState(running = true, total = devices.size, kind = kind), error = null)
+        }
+
+        batchJob = viewModelScope.launch {
+            val results = ArrayList<BatchResult>(devices.size)
+            for ((index, device) in devices.withIndex()) {
+                if (!isActive || batchCancelled) break
+
+                val outcome = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val credentials = store.credentialsFor(device)
+                            ?: error("未保存密码，请先单独连接一次")
+                        val xaddr = device.onvifXAddr ?: error("该设备没有 ONVIF 地址")
+                        val client = OnvifClient(xaddr, credentials.username, credentials.password)
+                        when (kind) {
+                            BatchKind.TIME_SYNC -> {
+                                client.setSystemDateAndTime()
+                                "校时成功"
+                            }
+                            BatchKind.REBOOT -> {
+                                client.systemReboot()
+                                "已发送重启指令"
+                            }
+                            else -> error("不支持的批量操作")
+                        }
+                    }
+                }
+
+                results.add(
+                    BatchResult(
+                        ip = device.ip,
+                        newIp = "",
+                        success = outcome.isSuccess,
+                        message = outcome.getOrElse { it.message ?: "操作失败" },
+                    ),
+                )
+                _state.update {
+                    it.copy(
+                        batch = it.batch?.copy(
+                            done = index + 1,
+                            current = device.ip,
+                            results = results.toList(),
+                        ),
+                    )
+                }
+                delay(BATCH_INTERVAL_MS)
+            }
+
+            if (!isActive) return@launch
+            _state.update { it.copy(batch = it.batch?.copy(running = false, current = "")) }
+        }
+    }
+
     private fun startBatch(items: List<BatchJobItem>, kind: BatchKind) {
         batchCancelled = false
         _state.update {
@@ -917,6 +996,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 updated
             }
         }
+
+    /** TCP 延迟 / 丢包测试。 */
+    suspend fun pingDevice(device: Device): Result<PingResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val ports = listOf(device.httpPort, device.rtspPort, device.sdkPort)
+                .filter { it in 1..65535 }
+                .distinct()
+            TcpPing.ping(device.ip, ports)
+        }
+    }
+
+    /** 海康 ISAPI 的 SD 卡 / 硬盘信息；其他品牌暂不提供。 */
+    suspend fun loadStorage(
+        device: Device,
+        username: String,
+        password: String,
+    ): Result<StorageInfo?> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (device.vendor != Vendor.HIKVISION) return@runCatching null
+            HikvisionStorage.fetch(
+                ip = device.ip,
+                port = device.httpPort,
+                https = device.httpPort == 443 || device.httpPort == 8443,
+                username = username,
+                password = password,
+            )
+        }
+    }
 
     /**
      * 海康优先走 SADP（不依赖 ONVIF 是否开启），其他品牌走 ONVIF SetNetworkInterfaces。

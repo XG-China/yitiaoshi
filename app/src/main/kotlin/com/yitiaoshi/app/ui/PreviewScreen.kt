@@ -1,8 +1,10 @@
 package com.yitiaoshi.app.ui
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -264,6 +267,17 @@ fun PreviewScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            val rtsp = url ?: return@IconButton
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("RTSP", rtsp))
+                            Toast.makeText(context, "RTSP 地址已复制", Toast.LENGTH_SHORT).show()
+                        },
+                        enabled = url != null,
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "复制 RTSP 地址")
+                    }
                     if (snapshotBusy) {
                         CircularProgressIndicator(
                             modifier = Modifier

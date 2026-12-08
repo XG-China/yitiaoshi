@@ -1,5 +1,7 @@
 package com.yitiaoshi.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -18,8 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Videocam
@@ -38,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,8 +55,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yitiaoshi.app.data.Credentials
+import com.yitiaoshi.core.hik.StorageInfo
 import com.yitiaoshi.core.model.Device
 import com.yitiaoshi.core.model.Vendor
+import com.yitiaoshi.core.onvif.OnvifProfile
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,6 +82,27 @@ fun DeviceDetailScreen(
     var showNote by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var profiles by remember { mutableStateOf<List<OnvifProfile>>(emptyList()) }
+    var storage by remember { mutableStateOf<StorageInfo?>(null) }
+    var mediaLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(device?.id) {
+        val current = device ?: return@LaunchedEffect
+        val creds = viewModel.credentialsFor(current)
+        if (creds == null) {
+            mediaLoaded = true
+            return@LaunchedEffect
+        }
+        if (current.hasOnvif) {
+            viewModel.loadProfiles(current, creds.username, creds.password)
+                .onSuccess { profiles = it }
+        }
+        if (current.vendor == Vendor.HIKVISION) {
+            viewModel.loadStorage(current, creds.username, creds.password)
+                .onSuccess { storage = it }
+        }
+        mediaLoaded = true
+    }
 
     val requireCredentials: (() -> Unit) -> Unit = { action ->
         if (device != null && viewModel.credentialsFor(device) != null) {
@@ -132,6 +161,14 @@ fun DeviceDetailScreen(
 
             InfoCard(device)
 
+            MediaInfoCard(
+                profiles = profiles,
+                storage = storage,
+                loaded = mediaLoaded,
+                credentialsSaved = device?.let { viewModel.credentialsFor(it) != null } == true,
+                vendor = device.vendor,
+            )
+
             OutlinedButton(
                 onClick = { showNote = true },
                 modifier = Modifier.fillMaxWidth(),
@@ -182,9 +219,19 @@ fun DeviceDetailScreen(
                                 val creds = viewModel.credentialsFor(device) ?: return@launch
                                 busy = true
                                 val result = viewModel.refreshDevice(device, creds.username, creds.password)
+                                result.onSuccess { updated ->
+                                    if (updated.hasOnvif) {
+                                        viewModel.loadProfiles(updated, creds.username, creds.password)
+                                            .onSuccess { profiles = it }
+                                    }
+                                    if (updated.vendor == Vendor.HIKVISION) {
+                                        viewModel.loadStorage(updated, creds.username, creds.password)
+                                            .onSuccess { storage = it }
+                                    }
+                                    mediaLoaded = true
+                                    message = "设备信息已更新"
+                                }.onFailure { message = it.message ?: "读取设备信息失败" }
                                 busy = false
-                                result.onSuccess { message = "设备信息已更新" }
-                                    .onFailure { message = it.message ?: "读取设备信息失败" }
                             }
                         }
                     },
@@ -201,6 +248,59 @@ fun DeviceDetailScreen(
                     Icon(Icons.Default.OpenInBrowser, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("Web 管理")
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            viewModel.pingDevice(device)
+                                .onSuccess { result ->
+                                    message = buildString {
+                                        append("目标：${result.host}\n")
+                                        append("发送 ${result.sent} 次，收到 ${result.received} 次\n")
+                                        append("丢包率：${result.lossPercent}%\n")
+                                        if (result.received > 0) {
+                                            append("延迟：最小 ${result.minMs} ms / 平均 ${result.avgMs} ms / 最大 ${result.maxMs} ms")
+                                        } else {
+                                            append("设备无响应")
+                                        }
+                                    }
+                                }
+                                .onFailure { message = it.message ?: "网络测试失败" }
+                            busy = false
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.Speed, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("网络测试")
+                }
+                OutlinedButton(
+                    onClick = {
+                        requireCredentials {
+                            scope.launch {
+                                val creds = viewModel.credentialsFor(device) ?: return@launch
+                                busy = true
+                                viewModel.resolveRtspUri(device, creds.username, creds.password)
+                                    .onSuccess { url ->
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("RTSP", url))
+                                        message = "RTSP 地址已复制"
+                                    }
+                                    .onFailure { message = it.message ?: "获取 RTSP 地址失败" }
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("复制 RTSP")
                 }
             }
 
@@ -378,6 +478,93 @@ private fun InfoCard(device: Device) {
             device.onvifXAddr?.let { InfoRow("ONVIF 地址", it) }
         }
     }
+}
+
+@Composable
+private fun MediaInfoCard(
+    profiles: List<OnvifProfile>,
+    storage: StorageInfo?,
+    loaded: Boolean,
+    credentialsSaved: Boolean,
+    vendor: Vendor,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("媒体与存储", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+
+            if (profiles.isEmpty()) {
+                Text(
+                    when {
+                        !loaded -> "正在读取码流信息…"
+                        !credentialsSaved -> "保存设备密码后可读取码流信息"
+                        else -> "未获取到码流信息（设备可能未开启 ONVIF）"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                profiles.forEachIndexed { index, profile ->
+                    Text(
+                        profile.name.ifBlank { if (index == 0) "主码流" else "子码流 ${index + 1}" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        profileSummary(profile),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (index < profiles.lastIndex) Spacer(Modifier.height(8.dp))
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "SD 卡 / 存储",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                when {
+                    storage != null -> storageSummary(storage)
+                    !loaded -> "正在读取…"
+                    !credentialsSaved -> "保存设备密码后可读取"
+                    vendor != Vendor.HIKVISION -> "该品牌暂不支持读取存储信息"
+                    else -> "未获取（设备不支持或未插卡）"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+private fun profileSummary(profile: OnvifProfile): String {
+    val parts = mutableListOf<String>()
+    profile.resolutionLabel.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+    profile.encoding.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+    if (profile.fps > 0) parts.add("${profile.fps} fps")
+    if (profile.bitrateKbps > 0) parts.add("${profile.bitrateKbps} kbps")
+    return parts.joinToString(" · ").ifBlank { "参数未获取" }
+}
+
+private fun storageSummary(storage: StorageInfo): String {
+    val status = when (storage.status.lowercase(Locale.US)) {
+        "ok", "normal" -> "正常"
+        "error", "abnormal" -> "异常"
+        else -> storage.status
+    }
+    val total = String.format(Locale.US, "%.1f GB", storage.totalGb)
+    val free = String.format(Locale.US, "%.1f GB", storage.freeGb)
+    val disks = if (storage.disks > 1) " · ${storage.disks} 块" else ""
+    return "$status · 可用 $free / 共 $total$disks"
 }
 
 @Composable

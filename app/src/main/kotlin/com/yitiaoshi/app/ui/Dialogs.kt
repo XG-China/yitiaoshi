@@ -965,3 +965,68 @@ fun BatchActivateDialog(
         },
     )
 }
+
+@Composable
+fun BatchSimpleDialog(
+    title: String,
+    description: String,
+    confirmLabel: String,
+    devices: List<Device>,
+    batch: BatchState?,
+    errorMessage: String? = null,
+    onDismiss: () -> Unit,
+    onCancelRun: () -> Unit,
+    onApply: () -> Unit,
+) {
+    val running = batch?.running == true
+    AlertDialog(
+        onDismissRequest = { if (!running) onDismiss() },
+        title = { Text(if (batch == null) title else "${title}结果") },
+        text = {
+            Column(
+                Modifier
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (batch != null) {
+                    BatchProgressView(batch, errorMessage)
+                } else {
+                    Text(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text("共 ${devices.size} 台设备", style = MaterialTheme.typography.bodyMedium)
+                    if (errorMessage != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                batch == null -> TextButton(
+                    enabled = devices.isNotEmpty(),
+                    onClick = onApply,
+                ) { Text(confirmLabel) }
+
+                running -> TextButton(onClick = onCancelRun) { Text("停止") }
+
+                else -> TextButton(onClick = onDismiss) { Text("关闭") }
+            }
+        },
+        dismissButton = if (batch == null) {
+            {
+                TextButton(onClick = onDismiss) { Text("取消") }
+            }
+        } else {
+            null
+        },
+    )
+}

@@ -34,6 +34,8 @@ fun AppNav(demo: Boolean = false) {
     var showSubnetDialog by rememberSaveable { mutableStateOf(false) }
     var showBatchDialog by rememberSaveable { mutableStateOf(false) }
     var showBatchActivateDialog by rememberSaveable { mutableStateOf(false) }
+    var showBatchTimeSyncDialog by rememberSaveable { mutableStateOf(false) }
+    var showBatchRebootDialog by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(demo) {
@@ -59,6 +61,12 @@ fun AppNav(demo: Boolean = false) {
                         it.ip in state.selected && it.activated == false && it.supportsSadpBatch
                     }
                     if (activatable) showBatchActivateDialog = true
+                },
+                onBatchTimeSync = {
+                    if (state.selected.isNotEmpty()) showBatchTimeSyncDialog = true
+                },
+                onBatchReboot = {
+                    if (state.selected.isNotEmpty()) showBatchRebootDialog = true
                 },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onManualAdd = { showAddDialog = true },
@@ -184,6 +192,46 @@ fun AppNav(demo: Boolean = false) {
                 viewModel.exitSelection()
                 viewModel.scan()
             },
+        )
+    }
+
+    if (showBatchTimeSyncDialog || state.batch?.kind == BatchKind.TIME_SYNC) {
+        val targets = state.devices.filter { it.ip in state.selected }
+        BatchSimpleDialog(
+            title = "批量校时",
+            description = "把所选设备的系统时间校准为手机当前时间（UTC）。设备需要已开启 ONVIF 并保存过密码。",
+            confirmLabel = "开始校时",
+            devices = targets,
+            batch = state.batch,
+            errorMessage = state.error,
+            onDismiss = {
+                if (state.batch?.running != true) {
+                    showBatchTimeSyncDialog = false
+                    viewModel.clearBatch()
+                }
+            },
+            onCancelRun = viewModel::cancelBatch,
+            onApply = { viewModel.applyBatchTimeSync(targets) },
+        )
+    }
+
+    if (showBatchRebootDialog || state.batch?.kind == BatchKind.REBOOT) {
+        val targets = state.devices.filter { it.ip in state.selected }
+        BatchSimpleDialog(
+            title = "批量重启",
+            description = "通过 ONVIF 向所选设备发送重启指令，设备会短暂离线。设备需要已开启 ONVIF 并保存过密码。",
+            confirmLabel = "开始重启",
+            devices = targets,
+            batch = state.batch,
+            errorMessage = state.error,
+            onDismiss = {
+                if (state.batch?.running != true) {
+                    showBatchRebootDialog = false
+                    viewModel.clearBatch()
+                }
+            },
+            onCancelRun = viewModel::cancelBatch,
+            onApply = { viewModel.applyBatchReboot(targets) },
         )
     }
 }

@@ -1,7 +1,11 @@
 package com.yitiaoshi.app.ui
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,15 +43,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.yitiaoshi.app.BuildConfig
 import com.yitiaoshi.core.net.NetInterfaces
 import kotlinx.coroutines.launch
@@ -68,25 +76,70 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val localNetwork = remember { NetInterfaces.localNetworkInfo() }
-    val gateways = remember(localNetwork) {
+    val networkDetails = remember(localNetwork) {
         localNetwork?.let { info ->
             runCatching {
                 val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                var ipv4: String? = null
-                var ipv6: String? = null
+                var ipv4Gateway: String? = null
+                var ipv6Gateway: String? = null
+                val ipv4Dns = LinkedHashSet<String>()
+                val ipv6Dns = LinkedHashSet<String>()
                 for (network in cm.allNetworks) {
                     val link = cm.getLinkProperties(network) ?: continue
                     if (link.interfaceName != info.interfaceName) continue
                     for (route in link.routes) {
                         if (!route.isDefaultRoute) continue
                         val gateway = route.gateway ?: continue
-                        if (gateway is Inet4Address && ipv4 == null) ipv4 = gateway.hostAddress
-                        if (gateway is Inet6Address && ipv6 == null) ipv6 = gateway.hostAddress
+                        if (gateway is Inet4Address && ipv4Gateway == null) ipv4Gateway = gateway.hostAddress
+                        if (gateway is Inet6Address && ipv6Gateway == null) ipv6Gateway = gateway.hostAddress
+                    }
+                    link.dnsServers.forEach { dns ->
+                        when (dns) {
+                            is Inet4Address -> ipv4Dns.add(dns.hostAddress)
+                            is Inet6Address -> ipv6Dns.add(dns.hostAddress.substringBefore('%'))
+                        }
                     }
                 }
-                Gateways(ipv4, ipv6)
+                NetworkDetails(
+                    ipv4Gateway = ipv4Gateway,
+                    ipv6Gateway = ipv6Gateway,
+                    ipv4Dns = ipv4Dns.toList(),
+                    ipv6Dns = ipv6Dns.toList(),
+                )
             }.getOrNull()
         }
+    }
+
+    var locationGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var wifiSsid by remember { mutableStateOf<String?>(null) }
+    var wifiRssi by remember { mutableIntStateOf(0) }
+
+    val refreshWifi: () -> Unit = {
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            val (ssid, rssi) = readWifiInfo(context)
+            wifiSsid = ssid
+            wifiRssi = rssi
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshWifi() }
+
+    val wifiPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        locationGranted = granted
+        if (granted) refreshWifi()
     }
 
     var username by remember { mutableStateOf(viewModel.defaultUsername()) }
@@ -247,7 +300,13 @@ fun SettingsScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                             AboutRow("子网掩码", "${ipv4.netmask} (/${ipv4.prefixLength})")
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                            AboutRow("网关", gateways?.ipv4 ?: "未获取")
+                            AboutRow("网关", networkDetails?.ipv4Gateway ?: "未获取")
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            AboutRow(
+                                "DNS",
+                                networkDetails?.ipv4Dns?.joinToString("\n").orEmpty()
+                                    .ifBlank { "未获取" },
+                            )
                         } else {
                             AboutRow("地址", "未获取")
                         }
@@ -264,8 +323,24 @@ fun SettingsScreen(
                                 },
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                            AboutRow("网关", gateways?.ipv6 ?: "未获取")
+                            AboutRow("网关", networkDetails?.ipv6Gateway ?: "未获取")
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            AboutRow(
+                                "DNS",
+                                networkDetails?.ipv6Dns?.joinToString("\n").orEmpty()
+                                    .ifBlank { "未获取" },
+                            )
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        WifiInfoRow(
+                            ssid = wifiSsid,
+                            rssi = wifiRssi,
+                            granted = locationGranted,
+                            onRequestPermission = {
+                                wifiPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                            },
+                            onRefresh = refreshWifi,
+                        )
                         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         AboutRow("网络接口", localNetwork.interfaceName)
                     }
@@ -322,7 +397,54 @@ private fun AboutSection(title: String) {
     )
 }
 
-private data class Gateways(val ipv4: String?, val ipv6: String?)
+private data class NetworkDetails(
+    val ipv4Gateway: String?,
+    val ipv6Gateway: String?,
+    val ipv4Dns: List<String>,
+    val ipv6Dns: List<String>,
+)
+
+@Composable
+private fun WifiInfoRow(
+    ssid: String?,
+    rssi: Int,
+    granted: Boolean,
+    onRequestPermission: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Wi-Fi",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(76.dp),
+        )
+        if (ssid != null) {
+            Text(
+                "$ssid · $rssi dBm",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Text(
+                if (granted) "未获取（请开启系统定位）" else "需要定位权限",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = if (granted) onRefresh else onRequestPermission,
+            ) {
+                Text(if (granted) "刷新" else "授权")
+            }
+        }
+    }
+}
 
 @Composable
 private fun AboutRow(label: String, value: String) {
@@ -341,4 +463,16 @@ private fun deviceModel(): String {
     val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
     val model = Build.MODEL
     return if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model"
+}
+
+@SuppressLint("MissingPermission")
+private fun readWifiInfo(context: Context): Pair<String?, Int> {
+    @Suppress("DEPRECATION")
+    val info = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+        ?.connectionInfo
+    @Suppress("DEPRECATION")
+    val ssid = info?.ssid
+        ?.trim('"')
+        ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+    return ssid to (info?.rssi ?: 0)
 }

@@ -58,6 +58,34 @@ class OnvifClient(
         return OnvifParser.parseSnapshotUri(post(ACTION_GET_SNAPSHOT_URI, body))
     }
 
+    /** 设备重启。成功后设备会短暂离线。 */
+    fun systemReboot() {
+        post(ACTION_SYSTEM_REBOOT, "<tds:SystemReboot/>")
+    }
+
+    /** 用手机当前 UTC 时间校准设备时间。 */
+    fun setSystemDateAndTime(instant: Instant = Instant.now()) {
+        val time = instant.atZone(ZoneOffset.UTC)
+        val body = """
+            <tds:SetSystemDateAndTime>
+              <tds:DateTimeType>Manual</tds:DateTimeType>
+              <tds:DaylightSavings>false</tds:DaylightSavings>
+              <tds:UTCDateTime>
+                <tt:Time>
+                  <tt:Hour>${time.hour}</tt:Hour>
+                  <tt:Minute>${time.minute}</tt:Minute>
+                  <tt:Second>${time.second}</tt:Second>
+                </tt:Time>
+                <tt:Date>
+                  <tt:Year>${time.year}</tt:Year>
+                  <tt:Month>${time.monthValue}</tt:Month>
+                  <tt:Day>${time.dayOfMonth}</tt:Day>
+                </tt:Date>
+              </tds:UTCDateTime>
+            </tds:SetSystemDateAndTime>""".trimIndent()
+        post(ACTION_SET_SYSTEM_DATE_TIME, body)
+    }
+
     /**
      * 查询云台能力：先找 PTZ 服务地址，再用 GetNodes 看支持的空间。
      * 返回的 xaddr 用于后续 ContinuousMove / 预置位调用。
@@ -195,7 +223,12 @@ class OnvifClient(
         val document = Xml.parse(response.body)
         if (response.code !in 200..299) {
             val fault = document?.let { OnvifParser.parseFault(it) }
-            throw OnvifException(response.code, fault ?: "HTTP ${response.code}")
+            val message = fault ?: if (response.code == -1) {
+                "连接失败：${response.body.take(120).ifBlank { "无响应" }}"
+            } else {
+                "HTTP ${response.code}"
+            }
+            throw OnvifException(response.code, message)
         }
         if (document == null) throw OnvifException(response.code, "响应不是合法 XML")
         OnvifParser.parseFault(document)?.let { throw OnvifException(response.code, it) }
@@ -279,6 +312,8 @@ class OnvifClient(
         private const val ACTION_GET_PROFILES = "http://www.onvif.org/ver10/media/wsdl/GetProfiles"
         private const val ACTION_GET_STREAM_URI = "http://www.onvif.org/ver10/media/wsdl/GetStreamUri"
         private const val ACTION_GET_SNAPSHOT_URI = "http://www.onvif.org/ver10/media/wsdl/GetSnapshotUri"
+        private const val ACTION_SYSTEM_REBOOT = "http://www.onvif.org/ver10/device/wsdl/SystemReboot"
+        private const val ACTION_SET_SYSTEM_DATE_TIME = "http://www.onvif.org/ver10/device/wsdl/SetSystemDateAndTime"
         private const val ACTION_GET_SERVICES = "http://www.onvif.org/ver10/device/wsdl/GetServices"
         private const val ACTION_GET_CAPABILITIES = "http://www.onvif.org/ver10/device/wsdl/GetCapabilities"
         private const val ACTION_PTZ_GET_NODES = "http://www.onvif.org/ver20/ptz/wsdl/GetNodes"

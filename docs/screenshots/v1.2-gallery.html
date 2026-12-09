@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>易调试 v1.2 新增功能截图</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 24px 48px;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    background: #f4f6f9;
+    color: #1b1f24;
+  }
+  header { max-width: 1180px; margin: 0 auto 20px; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  .sub { margin: 0; color: #667085; font-size: 13px; }
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 18px;
+  }
+  figure {
+    margin: 0;
+    background: #fff;
+    border: 1px solid #e6e9ef;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 2px 10px rgba(16, 24, 40, .05);
+  }
+  figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: #eef1f5;
+  }
+  figcaption { padding: 12px 14px 14px; }
+  figcaption b { display: block; font-size: 14px; margin-bottom: 4px; }
+  figcaption span { color: #667085; font-size: 12px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>易调试 v1.2 新增功能截图</h1>
+  <p class="sub">IP 扫描 · 设备排序 · 网络测试 · 码流与存储 · RTSP 复制 · IPv4/IPv6/DNS/Wi-Fi · 批量校时</p>
+</header>
+<main>
+  <figure>
+    <img src="48-device-list-sorted.png" alt="设备列表按 IP 排序">
+    <figcaption><b>设备列表按 IP 数值排序</b><span>10.0.2.2 → 192.168.1.50 → .64 → .65 → .108；搜索 IP 自动定位。</span></figcaption>
+  </figure>
+  <figure>
+    <img src="49-device-detail-media.png" alt="设备详情媒体与存储">
+    <figcaption><b>设备详情：媒体与存储</b><span>码流分辨率/编码/帧率/码率、海康 SD 卡容量，以及网络测试和复制 RTSP 入口。</span></figcaption>
+  </figure>
+  <figure>
+    <img src="53-ping-success.png" alt="网络测试结果">
+    <figcaption><b>网络测试：延迟与丢包</b><span>实测 4/4 收到，丢包 0%，延迟 8 / 15 / 29 ms。</span></figcaption>
+  </figure>
+  <figure>
+    <img src="54-rtsp-copied.png" alt="复制 RTSP 地址">
+    <figcaption><b>一键复制 RTSP 地址</b><span>预览页和设备详情页均可复制，包含账号密码。</span></figcaption>
+  </figure>
+  <figure>
+    <img src="55-about-dns-wifi.png" alt="IPv4 IPv6 DNS Wi-Fi">
+    <figcaption><b>IPv4 / IPv6 / DNS / Wi-Fi</b><span>地址、掩码、网关、DNS 分开显示；Wi-Fi 名称与信号需授权定位。</span></figcaption>
+  </figure>
+  <figure>
+    <img src="56-batch-time-sync.png" alt="批量校时">
+    <figcaption><b>批量校时 / 批量重启</b><span>多选后通过右上角菜单执行，逐台显示结果。</span></figcaption>
+  </figure>
+  <figure>
+    <img src="13-ip-scan.png" alt="IP 扫描">
+    <figcaption><b>IP 扫描</b><span>起止 IP、在线总数、按 /24 图形网格，支持大范围与手动开始。</span></figcaption>
+  </figure>
+</main>
+</body>
+</html>

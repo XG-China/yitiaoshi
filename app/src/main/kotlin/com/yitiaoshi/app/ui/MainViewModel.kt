@@ -1307,7 +1307,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun exportCsv(uri: Uri): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val devices = _state.value.devices
+            val devices = _state.value.devices.sortedWith(
+                compareBy<Device> { Ip.toLong(it.ip) ?: Long.MAX_VALUE }.thenBy { it.ip },
+            )
             val csv = buildCsv(devices)
             val resolver = getApplication<Application>().contentResolver
             val stream = resolver.openOutputStream(uri) ?: error("无法写入文件")

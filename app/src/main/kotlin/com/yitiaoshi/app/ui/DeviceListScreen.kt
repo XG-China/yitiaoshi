@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yitiaoshi.core.model.Device
 import com.yitiaoshi.core.model.Vendor
+import com.yitiaoshi.core.util.Ip
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -96,18 +99,36 @@ fun DeviceListScreen(
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var showMoreActions by remember { mutableStateOf(false) }
 
-    val visibleDevices = remember(state.devices, query, favoritesOnly) {
-        state.devices.filter { device ->
-            val matchFavorite = !favoritesOnly || device.favorite
-            val matchQuery = query.isBlank() || listOf(
-                device.ip,
-                device.mac,
-                device.model,
-                device.name,
-                device.note,
-            ).any { it.contains(query, ignoreCase = true) }
-            matchFavorite && matchQuery
+    val ipSortKeys = remember(state.devices) {
+        state.devices.associate { it.ip to (Ip.toLong(it.ip) ?: Long.MAX_VALUE) }
+    }
+    val visibleDevices = remember(state.devices, ipSortKeys, query, favoritesOnly) {
+        state.devices
+            .asSequence()
+            .filter { device ->
+                val matchFavorite = !favoritesOnly || device.favorite
+                val matchQuery = query.isBlank() ||
+                    device.ip.contains(query, ignoreCase = true) ||
+                    device.mac.contains(query, ignoreCase = true) ||
+                    device.model.contains(query, ignoreCase = true) ||
+                    device.name.contains(query, ignoreCase = true) ||
+                    device.note.contains(query, ignoreCase = true)
+                matchFavorite && matchQuery
+            }
+            .sortedWith(
+                compareBy<Device> { ipSortKeys[it.ip] ?: Long.MAX_VALUE }
+                    .thenBy { it.ip },
+            )
+            .toList()
+    }
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(query) {
+        if (query.isBlank()) return@LaunchedEffect
+        val target = visibleDevices.indexOfFirst { device ->
+            device.ip.contains(query, ignoreCase = true)
         }
+        if (target >= 0) listState.scrollToItem(target)
     }
 
     val hasBatchable = state.devices.any { it.supportsSadpBatch || it.hasOnvif }
@@ -300,6 +321,7 @@ fun DeviceListScreen(
                 )
 
                 else -> LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,

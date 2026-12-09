@@ -17,6 +17,8 @@
 
 更多截图见 [docs/screenshots](docs/screenshots/)。
 
+每次版本新增功能截图见 [docs/updates](docs/updates/)，v1.2：[docs/updates/v1.2.md](docs/updates/v1.2.md)。
+
 ## v1.2 功能
 
 **发现**

@@ -1,6 +1,8 @@
 package com.yitiaoshi.app.ui
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,6 +28,8 @@ import com.yitiaoshi.core.onvif.OnvifProfile
 import com.yitiaoshi.core.onvif.OnvifPtzInfo
 import com.yitiaoshi.core.onvif.SnapshotClient
 import com.yitiaoshi.core.rtsp.Rtsp
+import com.yitiaoshi.core.scan.HostInfo
+import com.yitiaoshi.core.scan.HostScanner
 import com.yitiaoshi.core.scan.IpScanResult
 import com.yitiaoshi.core.scan.IpScanner
 import com.yitiaoshi.core.scan.PingResult
@@ -34,6 +38,8 @@ import com.yitiaoshi.core.util.Ip
 import com.yitiaoshi.core.util.IpRange
 import com.yitiaoshi.core.vigi.VigiOpenApiClient
 import java.io.File
+import java.net.Inet4Address
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
@@ -70,6 +76,16 @@ data class BatchState(
     val kind: BatchKind = BatchKind.IP,
 )
 
+data class LanHost(
+    val ip: String,
+    val type: String,
+    val latencyMs: Long,
+    val openPorts: List<Int> = emptyList(),
+    val isGateway: Boolean = false,
+    val isLocal: Boolean = false,
+    val mac: String = "",
+)
+
 data class MainUiState(
     val scanning: Boolean = false,
     val devices: List<Device> = emptyList(),
@@ -82,6 +98,10 @@ data class MainUiState(
     val selectionMode: Boolean = false,
     val selected: Set<String> = emptySet(),
     val batch: BatchState? = null,
+    val hosts: List<LanHost> = emptyList(),
+    val hostScanning: Boolean = false,
+    val hostDone: Int = 0,
+    val hostTotal: Int = 0,
 ) {
     val subnetProgress: Float
         get() = if (subnetTotal <= 0) 0f else (subnetDone.toFloat() / subnetTotal).coerceIn(0f, 1f)
@@ -131,6 +151,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val ipScan: StateFlow<IpScanUiState> = _ipScan.asStateFlow()
     private var ipScanJob: Job? = null
     private var ipScanner: IpScanner? = null
+    private var hostScanJob: Job? = null
+    private var hostScanner: HostScanner? = null
 
     @Volatile
     private var batchCancelled = false
@@ -278,12 +300,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ),
         )
 
+        hostScanner?.cancel()
+        hostScanJob?.cancel()
+        hostScanJob = null
+        hostScanner = null
         _state.update {
             it.copy(
                 devices = devices,
                 lastScanAt = System.currentTimeMillis(),
                 error = null,
                 scanning = false,
+                hosts = emptyList(),
+                hostScanning = false,
+                hostDone = 0,
+                hostTotal = 0,
             )
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -317,6 +347,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun scan() {
         if (_state.value.scanning || _state.value.subnetScanning) return
+        hostScanner?.cancel()
+        hostScanJob?.cancel()
+        hostScanJob = null
+        hostScanner = null
         _state.update {
             it.copy(
                 scanning = true,
@@ -325,6 +359,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectionMode = false,
                 selected = emptySet(),
                 batch = null,
+                hosts = emptyList(),
+                hostScanning = false,
+                hostDone = 0,
+                hostTotal = 0,
             )
         }
 
@@ -375,7 +413,156 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     },
                 )
             }
+            if (isActive) startHostScan()
         }
+    }
+
+    // ------------------------------------------------------------ 局域网主机发现
+
+    private fun startHostScan() {
+        if (hostScanJob?.isActive == true) return
+        val iface = NetInterfaces.ipv4().firstOrNull()
+        if (iface == null) {
+            _state.update { it.copy(hostScanning = false) }
+            return
+        }
+        val localIp = iface.hostAddress
+        val base = localIp.substringBeforeLast('.')
+        val gateway = localGateway()
+        val cameraIps = _state.value.devices.map { it.ip }.toSet()
+        val pending = Collections.synchronizedList(ArrayList<LanHost>())
+        val progress = AtomicInteger(0)
+
+        _state.update {
+            it.copy(
+                hosts = emptyList(),
+                hostScanning = true,
+                hostDone = 0,
+                hostTotal = HOST_SCAN_TOTAL,
+            )
+        }
+
+        hostScanJob = viewModelScope.launch {
+            val flusher = launch {
+                while (isActive) {
+                    delay(HOST_FLUSH_INTERVAL_MS)
+                    publishHosts(pending, cameraIps, localIp, gateway, progress.get())
+                }
+            }
+            val scanner = HostScanner()
+            hostScanner = scanner
+            try {
+                withContext(Dispatchers.IO) {
+                    scanner.sweep(
+                        base = base,
+                        onProgress = { done, _ -> progress.set(done) },
+                        onHost = { info ->
+                            pending.add(classifyHost(info, localIp, gateway))
+                        },
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // 主机发现失败不影响摄像头扫描结果
+            } finally {
+                if (hostScanner === scanner) hostScanner = null
+                flusher.cancel()
+                if (isActive) {
+                    publishHosts(pending, cameraIps, localIp, gateway, progress.get())
+                    _state.update { it.copy(hostScanning = false) }
+                }
+            }
+        }
+    }
+
+    private fun publishHosts(
+        pending: List<LanHost>,
+        cameraIps: Set<String>,
+        localIp: String,
+        gateway: String?,
+        done: Int,
+    ) {
+        val merged = LinkedHashMap<String, LanHost>()
+        if (localIp.isNotBlank()) {
+            merged[localIp] = LanHost(localIp, "本机", 0L, emptyList(), isLocal = true)
+        }
+        if (!gateway.isNullOrBlank()) {
+            merged[gateway] = LanHost(gateway, "路由器 / 网关", 0L, emptyList(), isGateway = true)
+        }
+        val snapshot = synchronized(pending) { pending.toList() }
+        snapshot.forEach { host ->
+            if (host.ip in cameraIps) return@forEach
+            merged[host.ip] = host.copy(
+                type = when {
+                    host.ip == localIp -> "本机"
+                    host.ip == gateway -> "路由器 / 网关"
+                    else -> host.type
+                },
+                isLocal = host.ip == localIp,
+                isGateway = host.ip == gateway,
+            )
+        }
+        val sorted = merged.values.sortedWith(
+            compareBy<LanHost>(
+                { Ip.toLong(it.ip) ?: Long.MAX_VALUE },
+                { it.ip },
+            ),
+        )
+        _state.update {
+            it.copy(
+                hosts = sorted,
+                hostDone = done.coerceIn(0, HOST_SCAN_TOTAL),
+                hostTotal = HOST_SCAN_TOTAL,
+            )
+        }
+    }
+
+    private fun classifyHost(info: HostInfo, localIp: String, gateway: String?): LanHost {
+        val ports = info.openPorts
+        val type = when {
+            info.ip == localIp -> "本机"
+            info.ip == gateway -> "路由器 / 网关"
+            ports.contains(62078) -> "iPhone / iPad"
+            ports.contains(5555) -> "Android 设备"
+            ports.contains(9100) || ports.contains(631) -> "打印机"
+            ports.contains(3389) -> "Windows 电脑"
+            ports.contains(445) || ports.contains(139) -> "Windows / 文件共享"
+            ports.contains(5000) || ports.contains(5001) -> "NAS / 存储"
+            ports.contains(8009) || ports.contains(7000) -> "电视 / 投屏"
+            ports.contains(53) -> "DNS / 路由器"
+            ports.contains(22) -> "Linux / 服务器"
+            ports.contains(5900) -> "VNC 设备"
+            ports.contains(1883) || ports.contains(8883) -> "MQTT / IoT"
+            ports.contains(32400) -> "媒体服务器"
+            ports.any { it in SUSPECTED_CAMERA_PORTS } -> "摄像头 / 录像机"
+            ports.any { it in WEB_PORTS } -> "Web 管理设备"
+            else -> "普通设备"
+        }
+        return LanHost(
+            ip = info.ip,
+            type = type,
+            latencyMs = info.latencyMs,
+            openPorts = info.openPorts,
+            isGateway = info.ip == gateway,
+            isLocal = info.ip == localIp,
+        )
+    }
+
+    private fun localGateway(): String? {
+        val manager = getApplication<Application>()
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        val interfaceName = NetInterfaces.ipv4().firstOrNull()?.name ?: return null
+        for (network in manager.allNetworks) {
+            val link = manager.getLinkProperties(network) ?: continue
+            if (link.interfaceName != interfaceName) continue
+            link.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+                ?.gateway
+                ?.hostAddress
+                ?.let { return it }
+        }
+        return null
     }
 
     // ------------------------------------------------------------ 跨网段扫描
@@ -1426,7 +1613,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val FLUSH_INTERVAL_MS = 200L
         private const val PROGRESS_INTERVAL_MS = 250L
         private const val BATCH_INTERVAL_MS = 150L
+        private const val HOST_FLUSH_INTERVAL_MS = 300L
+        private const val HOST_SCAN_TOTAL = 254
         private const val MAX_BATCH = 100
         private const val MAX_IP_SCAN = 16_777_216
+
+        private val SUSPECTED_CAMERA_PORTS = setOf(554, 2020, 20443, 34567, 37777)
+        private val WEB_PORTS = setOf(80, 443, 8000, 8001, 8080, 8443)
     }
 }

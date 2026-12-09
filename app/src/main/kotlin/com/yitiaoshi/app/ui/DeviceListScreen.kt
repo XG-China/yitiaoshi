@@ -23,16 +23,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.DevicesOther
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -64,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +108,7 @@ fun DeviceListScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var showMoreActions by remember { mutableStateOf(false) }
+    var selectedHost by remember { mutableStateOf<LanHost?>(null) }
 
     val ipSortKeys = remember(state.devices) {
         state.devices.associate { it.ip to (Ip.toLong(it.ip) ?: Long.MAX_VALUE) }
@@ -122,13 +133,34 @@ fun DeviceListScreen(
             .toList()
     }
 
+    val visibleHosts = remember(state.hosts, query, favoritesOnly) {
+        if (favoritesOnly) {
+            emptyList()
+        } else {
+            state.hosts.filter { host ->
+                query.isBlank() ||
+                    host.ip.contains(query, ignoreCase = true) ||
+                    host.type.contains(query, ignoreCase = true)
+            }
+        }
+    }
+
     val listState = rememberLazyListState()
     LaunchedEffect(query) {
         if (query.isBlank()) return@LaunchedEffect
-        val target = visibleDevices.indexOfFirst { device ->
+        val cameraTarget = visibleDevices.indexOfFirst { device ->
             device.ip.contains(query, ignoreCase = true)
         }
-        if (target >= 0) listState.scrollToItem(target)
+        if (cameraTarget >= 0) {
+            listState.scrollToItem(cameraTarget)
+            return@LaunchedEffect
+        }
+        val hostTarget = visibleHosts.indexOfFirst { host ->
+            host.ip.contains(query, ignoreCase = true)
+        }
+        if (hostTarget >= 0) {
+            listState.scrollToItem(visibleDevices.size + 1 + hostTarget)
+        }
     }
 
     val hasBatchable = state.devices.any { it.supportsSadpBatch || it.hasOnvif }
@@ -259,6 +291,27 @@ fun DeviceListScreen(
 
             SummaryBar(state)
 
+            if (state.hostScanning) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "正在识别局域网其他设备…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${state.hostDone} / ${state.hostTotal}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             if (state.subnetScanning) {
                 SubnetProgress(state, onCancelSubnetScan)
             }
@@ -307,10 +360,21 @@ fun DeviceListScreen(
                 )
             }
 
-            when {
-                state.devices.isEmpty() -> EmptyState(scanning = state.scanning, error = state.error)
+            if (state.devices.isEmpty() && visibleHosts.isNotEmpty()) {
+                Text(
+                    "未发现摄像头，以下是局域网中的其他设备",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
 
-                visibleDevices.isEmpty() -> Text(
+            val hasAnyVisible = visibleDevices.isNotEmpty() || visibleHosts.isNotEmpty()
+            when {
+                state.devices.isEmpty() && !hasAnyVisible && !state.hostScanning ->
+                    EmptyState(scanning = state.scanning, error = state.error)
+
+                !hasAnyVisible && !state.hostScanning -> Text(
                     "没有匹配的设备",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -330,7 +394,7 @@ fun DeviceListScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(visibleDevices, key = { it.ip }) { device ->
+                    items(visibleDevices, key = { "camera-${it.id}" }) { device ->
                         DeviceCard(
                             device = device,
                             selectionMode = state.selectionMode,
@@ -348,10 +412,190 @@ fun DeviceListScreen(
                             },
                         )
                     }
+
+                    if (state.hostScanning || visibleHosts.isNotEmpty()) {
+                        item(key = "hosts-header") {
+                            HostSectionHeader(
+                                scanning = state.hostScanning,
+                                done = state.hostDone,
+                                total = state.hostTotal,
+                                count = visibleHosts.size,
+                            )
+                        }
+                        items(visibleHosts, key = { "host-${it.ip}" }) { host ->
+                            HostCard(host = host, onClick = { selectedHost = host })
+                        }
+                    }
                 }
             }
         }
     }
+
+    selectedHost?.let { host ->
+        HostDetailDialog(host = host, onDismiss = { selectedHost = null })
+    }
+}
+
+@Composable
+private fun HostSectionHeader(
+    scanning: Boolean,
+    done: Int,
+    total: Int,
+    count: Int,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "其他设备",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (count > 0) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "$count",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (scanning) {
+                Text(
+                    "识别中 $done / $total",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            "只读 · 手机 / 路由器 / 打印机等；休眠或禁 ping 的设备可能不显示",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun HostCard(host: LanHost, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    hostIcon(host.type),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        host.type,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "只读",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    buildString {
+                        append(host.ip)
+                        if (host.latencyMs > 0) append("  ·  ${host.latencyMs} ms")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (host.openPorts.isNotEmpty()) {
+                    Text(
+                        "端口 " + host.openPorts.joinToString(" / "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HostDetailDialog(host: LanHost, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(host.type) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HostInfoLine("IP 地址", host.ip)
+                HostInfoLine("类型", host.type)
+                HostInfoLine("延迟", if (host.latencyMs > 0) "${host.latencyMs} ms" else "未测")
+                HostInfoLine("开放端口", host.openPorts.joinToString(" / ").ifBlank { "无" })
+                if (host.isGateway) HostInfoLine("角色", "当前网络网关")
+                if (host.isLocal) HostInfoLine("角色", "本机")
+                HostInfoLine("MAC 地址", host.mac.ifBlank { "未知（Android 限制读取 ARP）" })
+                Text(
+                    "普通设备只支持查看，不支持修改网络参数。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+@Composable
+private fun HostInfoLine(label: String, value: String) {
+    Row {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(76.dp),
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+private fun hostIcon(type: String): ImageVector = when {
+    type.contains("路由") -> Icons.Default.Router
+    type.contains("本机") -> Icons.Default.PhoneAndroid
+    type.contains("iPhone") || type.contains("Android") -> Icons.Default.PhoneAndroid
+    type.contains("打印") -> Icons.Default.Print
+    type.contains("NAS") -> Icons.Default.Storage
+    type.contains("电视") -> Icons.Default.Tv
+    type.contains("Windows") || type.contains("Linux") || type.contains("服务器") -> Icons.Default.Computer
+    type.contains("摄像头") -> Icons.Default.Videocam
+    type.contains("Web") -> Icons.Default.Language
+    else -> Icons.Default.DevicesOther
 }
 
 @Composable
@@ -370,7 +614,9 @@ private fun SummaryBar(state: MainUiState) {
         Text(
             when {
                 state.scanning && state.devices.isEmpty() -> "正在搜索局域网设备…"
-                state.devices.isEmpty() -> "尚未搜索"
+                state.hostScanning && state.devices.isEmpty() -> "正在识别局域网设备…"
+                state.devices.isEmpty() && state.hosts.isEmpty() -> "尚未搜索"
+                state.devices.isEmpty() -> "其他设备 ${state.hosts.size} 台"
                 else -> "发现 ${state.devices.size} 台设备"
             },
             style = MaterialTheme.typography.bodyMedium,

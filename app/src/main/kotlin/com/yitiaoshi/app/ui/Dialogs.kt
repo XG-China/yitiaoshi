@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,8 +40,10 @@ import com.yitiaoshi.core.model.Device
 import com.yitiaoshi.core.model.NetworkConfig
 import com.yitiaoshi.core.model.Vendor
 import com.yitiaoshi.core.batch.IpPlanner
+import com.yitiaoshi.core.scan.HostPingResult
 import com.yitiaoshi.core.util.Ip
 import com.yitiaoshi.core.util.IpRange
+import kotlinx.coroutines.launch
 
 @Composable
 fun CredentialsDialog(
@@ -1029,4 +1033,127 @@ fun BatchSimpleDialog(
             null
         },
     )
+}
+
+@Composable
+fun PingToolDialog(
+    initialTarget: String,
+    onDismiss: () -> Unit,
+    onPing: suspend (String) -> Result<HostPingResult>,
+) {
+    var target by remember { mutableStateOf(initialTarget) }
+    var running by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<HostPingResult?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun start() {
+        if (running) return
+        scope.launch {
+            running = true
+            error = null
+            result = null
+            onPing(target)
+                .onSuccess { result = it }
+                .onFailure { error = it.message ?: "Ping 失败" }
+            running = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!running) onDismiss() },
+        title = { Text("Ping 测试") },
+        text = {
+            Column(
+                Modifier
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    "输入任意 IPv4 / IPv6 / 域名。优先使用 ICMP Ping，系统不允许时自动改用 TCP。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = target,
+                    onValueChange = {
+                        target = it
+                        error = null
+                    },
+                    label = { Text("IP 或域名") },
+                    placeholder = { Text("192.168.1.1 或 www.baidu.com") },
+                    singleLine = true,
+                    enabled = !running,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (running) {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                result?.let { r ->
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    PingRow("目标", r.target)
+                    PingRow("发送 / 收到", "${r.sent} / ${r.received}")
+                    PingRow("丢包率", "${r.lossPercent}%")
+                    if (r.received > 0) {
+                        PingRow("延迟", "最小 ${r.minMs} ms · 平均 ${r.avgMs} ms · 最大 ${r.maxMs} ms")
+                    } else {
+                        PingRow("延迟", "无响应")
+                    }
+                    if (r.times.isNotEmpty()) {
+                        PingRow("每次", r.times.joinToString(" / ") { "$it ms" })
+                    }
+                    if (r.note.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            r.note,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !running && target.isNotBlank(),
+                onClick = { start() },
+            ) {
+                Text(if (result == null) "开始 Ping" else "再测一次")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !running) {
+                Text(if (result == null) "取消" else "关闭")
+            }
+        },
+    )
+}
+
+@Composable
+private fun PingRow(label: String, value: String) {
+    Row(Modifier.padding(vertical = 3.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(84.dp),
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }

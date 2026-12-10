@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
@@ -145,6 +146,7 @@ fun SettingsScreen(
     var username by remember { mutableStateOf(viewModel.defaultUsername()) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    var showPing by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv"),
@@ -261,7 +263,7 @@ fun SettingsScreen(
                     Text("网络工具", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "扫描网段内存活 IP，查看开放端口，并直接加入设备列表。",
+                        "扫描网段内存活 IP，查看开放端口；也可以 Ping 任意 IP / 域名。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -273,6 +275,15 @@ fun SettingsScreen(
                         Icon(Icons.Default.Radar, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text("IP 扫描")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showPing = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.NetworkCheck, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Ping 测试")
                     }
                 }
             }
@@ -384,6 +395,14 @@ fun SettingsScreen(
 
     message?.let {
         InfoDialog(message = it, onDismiss = { message = null })
+    }
+
+    if (showPing) {
+        PingToolDialog(
+            initialTarget = networkDetails?.ipv4Gateway.orEmpty(),
+            onDismiss = { showPing = false },
+            onPing = viewModel::pingAddress,
+        )
     }
 }
 

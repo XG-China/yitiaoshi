@@ -29,6 +29,8 @@ import com.yitiaoshi.core.onvif.OnvifPtzInfo
 import com.yitiaoshi.core.onvif.SnapshotClient
 import com.yitiaoshi.core.rtsp.Rtsp
 import com.yitiaoshi.core.scan.HostInfo
+import com.yitiaoshi.core.scan.HostPing
+import com.yitiaoshi.core.scan.HostPingResult
 import com.yitiaoshi.core.scan.HostScanner
 import com.yitiaoshi.core.scan.IpScanResult
 import com.yitiaoshi.core.scan.IpScanner
@@ -1191,6 +1193,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .filter { it in 1..65535 }
                 .distinct()
             TcpPing.ping(device.ip, ports)
+        }
+    }
+
+    /** 任意 IP / 域名的 Ping（ICMP 优先，失败退回 TCP）。 */
+    suspend fun pingAddress(target: String): Result<HostPingResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val value = target.trim()
+            if (value.isEmpty()) error("请输入 IP 或域名")
+            if (value.length > 253 || value.startsWith("-") || value.any { it.isWhitespace() }) {
+                error("地址格式不正确")
+            }
+            HostPing.ping(value)
         }
     }
 

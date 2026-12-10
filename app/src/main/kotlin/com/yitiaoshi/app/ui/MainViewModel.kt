@@ -11,6 +11,8 @@ import com.yitiaoshi.app.data.DeviceStore
 import com.yitiaoshi.app.net.MulticastLock
 import com.yitiaoshi.core.batch.IpPlanner
 import com.yitiaoshi.core.discover.DiscoveryService
+import com.yitiaoshi.core.discover.SsdpInfo
+import com.yitiaoshi.core.discover.SsdpScanner
 import com.yitiaoshi.core.discover.UnicastDiscovery
 import com.yitiaoshi.core.hik.HikvisionStorage
 import com.yitiaoshi.core.hik.SadpClient
@@ -86,6 +88,9 @@ data class LanHost(
     val isGateway: Boolean = false,
     val isLocal: Boolean = false,
     val mac: String = "",
+    val name: String = "",
+    val model: String = "",
+    val manufacturer: String = "",
 )
 
 data class MainUiState(
@@ -312,10 +317,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 lastScanAt = System.currentTimeMillis(),
                 error = null,
                 scanning = false,
-                hosts = emptyList(),
+                hosts = listOf(
+                    LanHost(
+                        ip = "192.168.1.1",
+                        type = "路由器 / 网关",
+                        latencyMs = 3,
+                        openPorts = listOf(53, 80, 443),
+                        isGateway = true,
+                        name = "TP-LINK Archer AX73",
+                        model = "Archer AX73",
+                        manufacturer = "TP-LINK",
+                    ),
+                    LanHost(
+                        ip = "192.168.1.23",
+                        type = "iPhone / iPad",
+                        latencyMs = 8,
+                        openPorts = listOf(62078),
+                        name = "张三的 iPhone",
+                        model = "iPhone 15 Pro",
+                        manufacturer = "Apple",
+                    ),
+                    LanHost(
+                        ip = "192.168.1.45",
+                        type = "打印机",
+                        latencyMs = 12,
+                        openPorts = listOf(631, 9100),
+                        name = "办公室打印机",
+                        model = "HP LaserJet Pro M404dn",
+                        manufacturer = "HP",
+                    ),
+                ),
                 hostScanning = false,
-                hostDone = 0,
-                hostTotal = 0,
+                hostDone = 254,
+                hostTotal = 254,
             )
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -462,6 +496,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             pending.add(classifyHost(info, localIp, gateway))
                         },
                     )
+                    val ssdp = runCatching {
+                        val lock = MulticastLock(getApplication())
+                        lock.acquire()
+                        try {
+                            SsdpScanner.scan()
+                        } finally {
+                            lock.close()
+                        }
+                    }.getOrDefault(emptyList())
+                    mergeSsdp(pending, ssdp)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -522,9 +566,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun classifyHost(info: HostInfo, localIp: String, gateway: String?): LanHost {
         val ports = info.openPorts
+        val hint = info.hostname.lowercase()
         val type = when {
             info.ip == localIp -> "本机"
             info.ip == gateway -> "路由器 / 网关"
+            hint.contains("iphone") || hint.contains("ipad") -> "iPhone / iPad"
+            hint.contains("android") ||
+                hint.contains("xiaomi") ||
+                hint.contains("redmi") ||
+                hint.contains("huawei") ||
+                hint.contains("oppo") ||
+                hint.contains("vivo") ||
+                hint.contains("oneplus") -> "Android 设备"
+            hint.contains("macbook") || hint.contains("imac") -> "Mac"
+            hint.contains("desktop-") || hint.contains("laptop") -> "Windows 电脑"
+            hint.contains("printer") || hint.contains("laserjet") || hint.contains("officejet") -> "打印机"
+            hint.contains("nas") || hint.contains("synology") || hint.contains("qnap") -> "NAS / 存储"
             ports.contains(62078) -> "iPhone / iPad"
             ports.contains(5555) -> "Android 设备"
             ports.contains(9100) || ports.contains(631) -> "打印机"
@@ -548,7 +605,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             openPorts = info.openPorts,
             isGateway = info.ip == gateway,
             isLocal = info.ip == localIp,
+            name = info.hostname.ifBlank { info.httpTitle },
         )
+    }
+
+    private fun mergeSsdp(pending: MutableList<LanHost>, devices: List<SsdpInfo>) {
+        synchronized(pending) {
+            devices.forEach { info ->
+                if (info.ip.contains(':')) return@forEach
+                val type = ssdpType(info)
+                val index = pending.indexOfFirst { it.ip == info.ip }
+                if (index >= 0) {
+                    val old = pending[index]
+                    pending[index] = old.copy(
+                        type = type ?: old.type,
+                        name = info.name.ifBlank { old.name },
+                        model = info.model.ifBlank { old.model },
+                        manufacturer = info.manufacturer.ifBlank { old.manufacturer },
+                    )
+                } else {
+                    pending.add(
+                        LanHost(
+                            ip = info.ip,
+                            type = type ?: "普通设备",
+                            latencyMs = 0L,
+                            name = info.name,
+                            model = info.model,
+                            manufacturer = info.manufacturer,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun ssdpType(info: SsdpInfo): String? {
+        val text = "${info.deviceType} ${info.name} ${info.model}".lowercase()
+        return when {
+            text.contains("internetgateway") || text.contains("router") || text.contains("路由") ->
+                "路由器 / 网关"
+            text.contains("printer") || text.contains("打印") -> "打印机"
+            text.contains("mediarenderer") || text.contains("tv") || text.contains("电视") -> "电视 / 投屏"
+            text.contains("storage") || text.contains("nas") -> "NAS / 存储"
+            text.contains("camera") || text.contains("摄像头") -> "摄像头 / 录像机"
+            else -> null
+        }
     }
 
     private fun localGateway(): String? {

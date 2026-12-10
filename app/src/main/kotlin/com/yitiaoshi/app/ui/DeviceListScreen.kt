@@ -519,6 +519,17 @@ private fun HostCard(host: LanHost, onClick: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (host.name.isNotBlank() || host.model.isNotBlank()) {
+                    Text(
+                        listOf(host.name, host.model)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     buildString {
                         append(host.ip)
@@ -550,11 +561,23 @@ private fun HostDetailDialog(host: LanHost, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 HostInfoLine("IP 地址", host.ip)
                 HostInfoLine("类型", host.type)
+                HostInfoLine("名称", host.name.ifBlank { "未公开" })
+                HostInfoLine("型号", host.model.ifBlank { "未公开" })
+                if (host.manufacturer.isNotBlank()) {
+                    HostInfoLine("厂商", host.manufacturer)
+                }
                 HostInfoLine("延迟", if (host.latencyMs > 0) "${host.latencyMs} ms" else "未测")
                 HostInfoLine("开放端口", host.openPorts.joinToString(" / ").ifBlank { "无" })
                 if (host.isGateway) HostInfoLine("角色", "当前网络网关")
                 if (host.isLocal) HostInfoLine("角色", "本机")
                 HostInfoLine("MAC 地址", host.mac.ifBlank { "未知（Android 限制读取 ARP）" })
+                if (host.model.isBlank()) {
+                    Text(
+                        "手机、电脑等设备通常不通过局域网公开型号；路由器、电视、NAS、打印机更可能提供。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     "普通设备只支持查看，不支持修改网络参数。",
                     style = MaterialTheme.typography.bodySmall,

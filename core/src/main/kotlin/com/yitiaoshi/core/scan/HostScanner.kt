@@ -1,16 +1,23 @@
 package com.yitiaoshi.core.scan
 
+import com.yitiaoshi.core.net.Tls
 import java.io.File
 import java.net.ConnectException
+import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.HttpsURLConnection
 
 data class HostInfo(
     val ip: String,
     val latencyMs: Long,
     val openPorts: List<Int> = emptyList(),
+    val httpTitle: String = "",
+    val hostname: String = "",
 )
 
 /**
@@ -60,7 +67,15 @@ class HostScanner(
                     val latency = ping(ip) ?: tcpFallback(ip)
                     if (latency != null) {
                         val open = probePorts(ip)
-                        val info = HostInfo(ip = ip, latencyMs = latency, openPorts = open)
+                        val title = probeHttpTitle(ip, open)
+                        val hostname = reverseDns(ip)
+                        val info = HostInfo(
+                            ip = ip,
+                            latencyMs = latency,
+                            openPorts = open,
+                            httpTitle = title,
+                            hostname = hostname,
+                        )
                         results.add(info)
                         onHost(info)
                     }
@@ -148,6 +163,64 @@ class HostScanner(
         return open
     }
 
+    /** 反向 DNS 拿 DHCP 主机名；很多路由器会发布客户端的 PTR 记录。 */
+    private fun reverseDns(ip: String): String = runCatching {
+        val name = InetAddress.getByName(ip).canonicalHostName
+        if (name.isNullOrBlank() || name == ip) "" else name.trim().removeSuffix(".")
+    }.getOrDefault("")
+
+    private fun probeHttpTitle(ip: String, openPorts: List<Int>): String {
+        val ports = listOf(80, 8080, 8000, 8001, 8081, 443, 8443).filter { it in openPorts }
+        for (port in ports) {
+            val https = port == 443 || port == 8443
+            val scheme = if (https) "https" else "http"
+            val url = "$scheme://$ip:$port/"
+            val title = runCatching {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                if (connection is HttpsURLConnection) {
+                    connection.sslSocketFactory = Tls.trustAllContext.socketFactory
+                    connection.hostnameVerifier = Tls.hostnameVerifier
+                }
+                connection.connectTimeout = 1_200
+                connection.readTimeout = 1_500
+                connection.requestMethod = "GET"
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", "YiTiaoShi/1.0")
+                connection.setRequestProperty("Accept", "text/html,*/*")
+                try {
+                    val code = connection.responseCode
+                    if (code !in 200..299) return@runCatching ""
+                    val stream = connection.inputStream ?: return@runCatching ""
+                    val text = stream.bufferedReader(Charsets.UTF_8).use { reader ->
+                        val buffer = CharArray(4_096)
+                        val builder = StringBuilder()
+                        var total = 0
+                        while (total < 32_000) {
+                            val count = reader.read(buffer)
+                            if (count < 0) break
+                            builder.append(buffer, 0, count)
+                            total += count
+                        }
+                        builder.toString()
+                    }
+                    Regex(
+                        "<title[^>]*>(.*?)</title>",
+                        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+                    ).find(text)
+                        ?.groupValues
+                        ?.getOrNull(1)
+                        ?.replace(Regex("\\s+"), " ")
+                        ?.trim()
+                        .orEmpty()
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrDefault("")
+            if (title.isNotBlank()) return title.take(120)
+        }
+        return ""
+    }
+
     companion object {
         private val pingPath: String? by lazy {
             listOf("/system/bin/ping", "/bin/ping", "/usr/bin/ping")
@@ -162,7 +235,7 @@ class HostScanner(
             9100, 631,
             5000, 5001, 7000, 8009,
             1883, 8883, 32400,
-            8080, 8443, 8000,
+            8080, 8443, 8000, 8001, 8081,
             554, 2020, 20443, 34567, 37777,
         )
 

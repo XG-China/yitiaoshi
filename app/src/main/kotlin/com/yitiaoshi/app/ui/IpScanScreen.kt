@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yitiaoshi.core.scan.IpScanResult
 import com.yitiaoshi.core.util.Ip
+import java.util.Locale
 
 private val ScanRed = Color(0xFFF84B3D)
 private val OnlineColor = Color(0xFF10C1D1)
@@ -495,6 +496,12 @@ private fun String.toOctets(): List<String> {
     return parts
 }
 
+private fun ipLatencyLabel(ms: Long): String = when {
+    ms < 1 -> "<1ms"
+    ms < 1000 -> "${ms}ms"
+    else -> String.format(Locale.US, "%.1fs", ms / 1000.0)
+}
+
 private fun rangeCount(start: String, end: String): Long {
     val from = Ip.toLong(start) ?: return 0L
     val to = Ip.toLong(end) ?: return 0L
@@ -582,11 +589,25 @@ private fun IpRow(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        octet.toString(),
-                        color = textColor,
-                        fontSize = 13.sp,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            octet.toString(),
+                            color = textColor,
+                            fontSize = 12.sp,
+                            lineHeight = 12.sp,
+                        )
+                        if (result != null) {
+                            Text(
+                                ipLatencyLabel(result.latencyMs),
+                                color = Color.White.copy(alpha = 0.92f),
+                                fontSize = 8.sp,
+                                lineHeight = 9.sp,
+                            )
+                        }
+                    }
                 }
             }
         }

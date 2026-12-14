@@ -23,8 +23,8 @@ android {
         applicationId = "com.yitiaoshi.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 122
-        versionName = "1.2.2"
+        versionCode = 123
+        versionName = "1.2.3"
     }
 
     signingConfigs {

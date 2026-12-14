@@ -72,7 +72,6 @@ fun SettingsScreen(
     viewModel: MainViewModel,
     state: MainUiState,
     onOpenIpScan: () -> Unit,
-    onOpenPingScan: () -> Unit,
     onOpenPingTool: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -276,15 +275,6 @@ fun SettingsScreen(
                         Icon(Icons.Default.Radar, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text("IP 扫描")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onOpenPingScan,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.NetworkCheck, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Ping 扫描")
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(

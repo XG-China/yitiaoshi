@@ -21,7 +21,6 @@ object Routes {
     const val PREVIEW = "preview/{deviceId}"
     const val SETTINGS = "settings"
     const val IP_SCAN = "ipscan"
-    const val PING_SCAN = "pingscan"
     const val PING_TOOL = "pingtool"
 
     fun detail(deviceId: String): String = "detail/${Uri.encode(deviceId)}"
@@ -105,7 +104,6 @@ fun AppNav(demo: Boolean = false) {
                 viewModel = viewModel,
                 state = state,
                 onOpenIpScan = { navController.navigate(Routes.IP_SCAN) },
-                onOpenPingScan = { navController.navigate(Routes.PING_SCAN) },
                 onOpenPingTool = { navController.navigate(Routes.PING_TOOL) },
                 onBack = { navController.popBackStack() },
             )
@@ -113,13 +111,6 @@ fun AppNav(demo: Boolean = false) {
 
         composable(Routes.IP_SCAN) {
             IpScanScreen(
-                viewModel = viewModel,
-                onBack = { navController.popBackStack() },
-            )
-        }
-
-        composable(Routes.PING_SCAN) {
-            PingScanScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
             )

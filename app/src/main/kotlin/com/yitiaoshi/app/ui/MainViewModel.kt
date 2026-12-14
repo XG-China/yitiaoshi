@@ -697,7 +697,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         subnetJob = viewModelScope.launch {
             val prepared = withContext(Dispatchers.IO) {
-                IpRange.parse(input).mapCatching { targets -> targets to NetInterfaces.ipv4().firstOrNull() }
+                IpRange.parseMany(input).mapCatching { targets -> targets to NetInterfaces.ipv4().firstOrNull() }
             }
             val (targets, iface) = prepared.getOrElse { error ->
                 _state.update { it.copy(error = error.message ?: "网段格式不正确") }
@@ -719,7 +719,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     subnetScanning = true,
                     subnetDone = 0,
                     subnetTotal = 0,
-                    subnetLabel = input.trim(),
+                    subnetLabel = input.trim().replace(Regex("\\s+"), " ").take(60),
                     error = null,
                 )
             }

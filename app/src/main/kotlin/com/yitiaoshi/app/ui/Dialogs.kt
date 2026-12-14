@@ -317,9 +317,10 @@ fun SubnetScanDialog(
                         target = it
                         error = null
                     },
-                    label = { Text("目标网段 / IP") },
-                    placeholder = { Text("192.168.0.0/24") },
-                    singleLine = true,
+                    label = { Text("目标网段（可填多个）") },
+                    placeholder = { Text("192.168.1.0/24, 192.168.2.0/24") },
+                    minLines = 2,
+                    maxLines = 4,
                     isError = error != null,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -333,7 +334,7 @@ fun SubnetScanDialog(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "支持 CIDR、IP 范围、单个 IP，最多 4096 个地址",
+                    "支持多个 CIDR / IP 范围，用逗号、空格或换行分隔，合计最多 4096 个地址",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -377,7 +378,7 @@ fun SubnetScanDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    IpRange.parse(target)
+                    IpRange.parseMany(target)
                         .onSuccess { onStart(target.trim(), username, password) }
                         .onFailure { error = it.message ?: "网段格式不正确" }
                 },

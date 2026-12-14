@@ -103,7 +103,7 @@ fun PingScanScreen(
             CenterAlignedTopAppBar(
                 title = {
                     Text(
-                        "Ping 工具",
+                        "Ping 扫描",
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = PingText,

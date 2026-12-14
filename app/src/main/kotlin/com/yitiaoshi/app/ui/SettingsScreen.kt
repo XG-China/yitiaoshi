@@ -73,6 +73,7 @@ fun SettingsScreen(
     state: MainUiState,
     onOpenIpScan: () -> Unit,
     onOpenPingScan: () -> Unit,
+    onOpenPingTool: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -147,7 +148,6 @@ fun SettingsScreen(
     var username by remember { mutableStateOf(viewModel.defaultUsername()) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
-    var showPing by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv"),
@@ -288,7 +288,7 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
-                        onClick = { showPing = true },
+                        onClick = onOpenPingTool,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Default.NetworkCheck, contentDescription = null)
@@ -405,14 +405,6 @@ fun SettingsScreen(
 
     message?.let {
         InfoDialog(message = it, onDismiss = { message = null })
-    }
-
-    if (showPing) {
-        PingToolDialog(
-            initialTarget = networkDetails?.ipv4Gateway.orEmpty(),
-            onDismiss = { showPing = false },
-            onPing = viewModel::pingAddress,
-        )
     }
 }
 

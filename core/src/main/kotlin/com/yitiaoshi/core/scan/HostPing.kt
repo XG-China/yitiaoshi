@@ -2,6 +2,7 @@ package com.yitiaoshi.core.scan
 
 import java.io.File
 import java.net.ConnectException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
@@ -32,6 +33,11 @@ object HostPing {
             .firstOrNull { File(it).canExecute() }
     }
 
+    private val ping6Path: String? by lazy {
+        listOf("/system/bin/ping6", "/bin/ping6", "/usr/bin/ping6")
+            .firstOrNull { File(it).canExecute() }
+    }
+
     fun ping(target: String, count: Int = 4, timeoutSec: Int = 1): HostPingResult {
         val clean = target.trim()
         val attempts = count.coerceIn(1, 10)
@@ -39,8 +45,9 @@ object HostPing {
             return HostPingResult(clean, attempts, 0, 0, 0, 0, note = "地址格式不正确")
         }
 
-        if (pingPath != null) {
-            val output = runPing(clean, attempts, timeoutSec)
+        if (pingPath != null || ping6Path != null) {
+            val probeTarget = runCatching { InetAddress.getByName(clean).hostAddress }.getOrNull() ?: clean
+            val output = runPing(probeTarget, attempts, timeoutSec)
             val parsed = parse(clean, attempts, output)
             if (parsed.received > 0) return parsed
             if (output.contains("not known") ||
@@ -75,7 +82,7 @@ object HostPing {
         val clean = target.trim()
         if (clean.isEmpty() || clean.startsWith("-") || clean.any { it.isWhitespace() }) return null
 
-        if (pingPath != null) {
+        if (pingPath != null || ping6Path != null) {
             val output = runPing(clean, 1, timeoutSec)
             val parsed = parse(clean, 1, output)
             if (parsed.received > 0) return parsed.avgMs
@@ -85,7 +92,11 @@ object HostPing {
     }
 
     private fun runPing(target: String, attempts: Int, timeoutSec: Int): String {
-        val path = pingPath ?: return ""
+        val path = if (target.contains(':')) {
+            ping6Path ?: pingPath
+        } else {
+            pingPath ?: ping6Path
+        } ?: return ""
         return runCatching {
             val process = ProcessBuilder(
                 path,

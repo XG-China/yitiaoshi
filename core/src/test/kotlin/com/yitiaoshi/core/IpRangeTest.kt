@@ -70,4 +70,26 @@ class IpRangeTest {
         assertTrue(IpRange.parse("192.168.0.20-10").isFailure)
         assertTrue(IpRange.parse("hello").isFailure)
     }
+
+    @Test
+    fun parseMultipleRangesAndDeduplicate() {
+        val result = IpRange.parseMany(
+            "192.168.1.0/30, 192.168.2.10;\n192.168.2.10-11",
+        ).getOrThrow()
+
+        assertEquals(
+            listOf(
+                "192.168.1.1", "192.168.1.2",
+                "192.168.2.10", "192.168.2.11",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun parseManyEnforcesCombinedLimit() {
+        val result = IpRange.parseMany("192.168.1.1-3,192.168.2.1-3", maxTotal = 5)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("合计") == true)
+    }
 }

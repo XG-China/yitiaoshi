@@ -1,4 +1,4 @@
-# 易调试（YiTiaoShi）v1.2.1
+# 易调试（YiTiaoShi）v1.2.2
 
 [![GitHub](https://img.shields.io/badge/GitHub-XG--China%2Fyitiaoshi-blue)](https://github.com/XG-China/yitiaoshi)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -27,7 +27,7 @@
 
 - ONVIF WS-Discovery、海康 SADP、大华 DHIP、VIGI ODP 四种协议并行扫描
 - 未激活、未开 ONVIF、Web 关闭的设备都能发现；VIGI 开启 OpenAPI 后即使 ONVIF 关闭也能通过 ODP 发现
-- 跨网段搜索：单播 WS-Discovery + SADP 单播 + TCP 端口探测 + HTTP 指纹，可选 ONVIF 账号补全
+- 跨网段搜索：单播 WS-Discovery + SADP 单播 + TCP 端口探测 + HTTP 指纹，可选 ONVIF 账号补全；支持一次填写多个 CIDR / IP 范围，合计最多 4096 个地址
 - IP 扫描：进入页面不自动扫描，默认带出手机当前网段 x.y.z.1–x.y.z.255，也可手动填写跨网段/大范围；在线总数、按 /24 图形网格（1–255）、开放端口查看、一键加入设备列表
 - 其他局域网设备：扫描时用 ICMP 发现手机、路由器、打印机、电脑等，按开放端口推断类型；通过反向 DNS、SSDP/UPnP 和网页标题补充名称、型号、厂商，普通设备只读查看详情，不参与改 IP / 批量操作
 - 搜索、按收藏过滤、备注显示；设备列表按 IP 数值升序排列，输入 IP 自动定位匹配项
@@ -59,7 +59,7 @@
 - 设备信息刷新、Web 管理入口
 - 设备详情补全：ONVIF 分辨率 / 编码 / 帧率 / 码率，海康 SD 卡容量与状态
 - 网络测试：TCP 延迟（最小 / 平均 / 最大）与丢包率
-- 任意地址 Ping：设置 → 网络工具，支持 IPv4 / IPv6 / 域名，ICMP 优先，显示丢包率和每次延迟
+- 单地址 Ping：设置 → 网络工具 → Ping 测试，支持 IPv4 / IPv6 / 域名，连续 Ping，系统 ping 风格输出，显示解析地址、丢包率和每次延迟
 - Ping 网段扫描：与 IP 扫描同款页面，起止 IP、在线总数、按 /24 网格，在线格子直接显示延迟；适合发现没有开放 TCP 端口的手机、路由器等，单次最多 4096 个地址
 - 一键复制 RTSP 地址（预览页和设备详情页）
 - 关于页本机诊断：IPv4 / IPv6 地址、掩码、网关、DNS，Wi-Fi 名称与信号

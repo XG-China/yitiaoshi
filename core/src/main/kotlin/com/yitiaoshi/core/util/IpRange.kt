@@ -35,6 +35,29 @@ object IpRange {
         }
     }
 
+    /**
+     * 多网段输入：用逗号、分号、空格或换行分隔，例如
+     * `192.168.1.0/24, 192.168.2.0/24, 10.0.0.10-60`。
+     * 合计最多 maxTotal 个地址，自动去重。
+     */
+    fun parseMany(input: String, maxTotal: Int = MAX_HOSTS): Result<List<String>> {
+        val tokens = input.split(Regex("[,;\\s]+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return Result.failure(IllegalArgumentException("请输入网段或 IP"))
+        if (maxTotal <= 0) return Result.failure(IllegalArgumentException("地址上限不正确"))
+
+        val result = LinkedHashSet<String>()
+        for (token in tokens) {
+            val list = parse(token).getOrElse { return Result.failure(it) }
+            result.addAll(list)
+            if (result.size > maxTotal) {
+                return Result.failure(
+                    IllegalArgumentException("多个网段合计最多 $maxTotal 个地址，请减少范围"),
+                )
+            }
+        }
+        return Result.success(result.toList())
+    }
+
     private fun parseCidr(text: String): Spec {
         val parts = text.split('/')
         if (parts.size != 2) error("CIDR 格式应为 192.168.0.0/24")

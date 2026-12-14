@@ -1,6 +1,9 @@
 package com.yitiaoshi.core.scan
 
 import java.io.File
+import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.TimeUnit
 
 data class HostPingResult(
@@ -36,21 +39,8 @@ object HostPing {
             return HostPingResult(clean, attempts, 0, 0, 0, 0, note = "地址格式不正确")
         }
 
-        val path = pingPath
-        if (path != null) {
-            val output = runCatching {
-                val process = ProcessBuilder(
-                    path,
-                    "-c", "$attempts",
-                    "-W", "${timeoutSec.coerceIn(1, 5)}",
-                    clean,
-                ).redirectErrorStream(true).start()
-                val text = process.inputStream.bufferedReader().use { it.readText() }
-                val finished = process.waitFor((attempts * (timeoutSec + 1) * 1000L) + 2_000L, TimeUnit.MILLISECONDS)
-                if (!finished) process.destroy()
-                text
-            }.getOrDefault("")
-
+        if (pingPath != null) {
+            val output = runPing(clean, attempts, timeoutSec)
             val parsed = parse(clean, attempts, output)
             if (parsed.received > 0) return parsed
             if (output.contains("not known") ||
@@ -78,6 +68,60 @@ object HostPing {
             maxMs = tcp.maxMs,
             note = "ICMP 不可用，已使用 TCP 探测",
         )
+    }
+
+    /** 网段 Ping 扫描用：只做一次探测，返回延迟；不可达返回 null。 */
+    fun pingOnce(target: String, timeoutSec: Int = 1): Long? {
+        val clean = target.trim()
+        if (clean.isEmpty() || clean.startsWith("-") || clean.any { it.isWhitespace() }) return null
+
+        if (pingPath != null) {
+            val output = runPing(clean, 1, timeoutSec)
+            val parsed = parse(clean, 1, output)
+            if (parsed.received > 0) return parsed.avgMs
+            if (output.contains("packets transmitted")) return null
+        }
+        return tcpOnce(clean)
+    }
+
+    private fun runPing(target: String, attempts: Int, timeoutSec: Int): String {
+        val path = pingPath ?: return ""
+        return runCatching {
+            val process = ProcessBuilder(
+                path,
+                "-c", "${attempts.coerceIn(1, 10)}",
+                "-W", "${timeoutSec.coerceIn(1, 5)}",
+                target,
+            ).redirectErrorStream(true).start()
+            val text = process.inputStream.bufferedReader().use { it.readText() }
+            val finished = process.waitFor(
+                (attempts * (timeoutSec + 1) * 1000L) + 2_000L,
+                TimeUnit.MILLISECONDS,
+            )
+            if (!finished) process.destroy()
+            text
+        }.getOrDefault("")
+    }
+
+    private fun tcpOnce(host: String): Long? {
+        for (port in listOf(80, 443, 22, 53, 8080, 8000)) {
+            val start = System.nanoTime()
+            try {
+                Socket().use { socket ->
+                    socket.tcpNoDelay = true
+                    socket.connect(InetSocketAddress(host, port), 600)
+                }
+                return ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+            } catch (error: ConnectException) {
+                val message = error.message.orEmpty().lowercase()
+                if (message.contains("refused") || message.contains("econnrefused")) {
+                    return ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                }
+            } catch (_: Throwable) {
+                // 继续下一个端口
+            }
+        }
+        return null
     }
 
     /** 解析系统 ping 输出，抽出来方便单测。 */

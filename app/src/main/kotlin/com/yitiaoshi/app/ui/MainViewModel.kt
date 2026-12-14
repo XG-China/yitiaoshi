@@ -36,7 +36,9 @@ import com.yitiaoshi.core.scan.HostPingResult
 import com.yitiaoshi.core.scan.HostScanner
 import com.yitiaoshi.core.scan.IpScanResult
 import com.yitiaoshi.core.scan.IpScanner
+import com.yitiaoshi.core.scan.PingHost
 import com.yitiaoshi.core.scan.PingResult
+import com.yitiaoshi.core.scan.PingScanner
 import com.yitiaoshi.core.scan.TcpPing
 import com.yitiaoshi.core.util.Ip
 import com.yitiaoshi.core.util.IpRange
@@ -143,6 +145,21 @@ data class IpScanUiState(
     }
 }
 
+data class PingScanUiState(
+    val scanning: Boolean = false,
+    val startIp: String = "",
+    val endIp: String = "",
+    val done: Int = 0,
+    val total: Int = 0,
+    val results: Map<String, PingHost> = emptyMap(),
+    val error: String? = null,
+) {
+    val onlineCount: Int get() = results.values.count { it.online }
+
+    val progress: Float
+        get() = if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f)
+}
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val store = DeviceStore(application)
@@ -160,6 +177,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var ipScanner: IpScanner? = null
     private var hostScanJob: Job? = null
     private var hostScanner: HostScanner? = null
+
+    private val _pingScan = MutableStateFlow(PingScanUiState())
+    val pingScan: StateFlow<PingScanUiState> = _pingScan.asStateFlow()
+    private var pingScanJob: Job? = null
+    private var pingScanner: PingScanner? = null
 
     @Volatile
     private var batchCancelled = false
@@ -1023,6 +1045,101 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _ipScan.update { it.copy(scanning = false) }
     }
 
+    // ------------------------------------------------------------ Ping 扫描
+
+    fun startPingScan(start: String, end: String) {
+        if (_pingScan.value.scanning) return
+
+        val from = start.trim()
+        val to = end.trim()
+        val startLong = Ip.toLong(from)
+        val endLong = Ip.toLong(to)
+        if (startLong == null || endLong == null) {
+            _pingScan.update { it.copy(error = "起止 IP 格式不正确") }
+            return
+        }
+        if (endLong < startLong) {
+            _pingScan.update { it.copy(error = "结束 IP 不能小于起始 IP") }
+            return
+        }
+        val totalLong = endLong - startLong + 1
+        if (totalLong > MAX_PING_SCAN) {
+            _pingScan.update { it.copy(error = "单次最多 Ping $MAX_PING_SCAN 个地址") }
+            return
+        }
+        val total = totalLong.toInt()
+
+        _pingScan.value = PingScanUiState(
+            scanning = true,
+            startIp = from,
+            endIp = to,
+            done = 0,
+            total = total,
+            results = emptyMap(),
+            error = null,
+        )
+
+        pingScanJob = viewModelScope.launch {
+            val scanner = PingScanner()
+            pingScanner = scanner
+            val pending = ConcurrentHashMap<String, PingHost>()
+            val progress = AtomicInteger(0)
+            val flusher = launch {
+                while (isActive) {
+                    delay(120)
+                    flushPingScan(pending, progress, total)
+                }
+            }
+            try {
+                withContext(Dispatchers.IO) {
+                    scanner.scanRange(
+                        startLong = startLong,
+                        endLong = endLong,
+                        onResult = { _, result -> pending[result.ip] = result },
+                        onProgress = { done, _ -> progress.set(done) },
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                _pingScan.update { it.copy(error = t.message ?: "Ping 扫描失败") }
+            } finally {
+                flusher.cancel()
+                if (pingScanner === scanner) {
+                    flushPingScan(pending, progress, total)
+                    pingScanner = null
+                    if (isActive) _pingScan.update { it.copy(scanning = false, done = it.total) }
+                }
+            }
+        }
+    }
+
+    private fun flushPingScan(
+        pending: ConcurrentHashMap<String, PingHost>,
+        progress: AtomicInteger,
+        total: Int,
+    ) {
+        val batch = if (pending.isEmpty()) {
+            emptyMap()
+        } else {
+            HashMap(pending).also { pending.clear() }
+        }
+        _pingScan.update {
+            it.copy(
+                results = if (batch.isEmpty()) it.results else it.results + batch,
+                done = progress.get().coerceIn(0, total),
+            )
+        }
+    }
+
+    fun cancelPingScan() {
+        pingScanner?.cancel()
+        pingScanJob?.cancel()
+        pingScanJob = null
+        pingScanner = null
+        _pingScan.update { it.copy(scanning = false) }
+    }
+
     /** 把扫描到的在线 IP 交给手动添加流程，探测协议后进入设备列表。 */
     fun addScannedDevice(ip: String) {
         addDeviceByIp(ip, "", "")
@@ -1732,6 +1849,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val HOST_SCAN_TOTAL = 254
         private const val MAX_BATCH = 100
         private const val MAX_IP_SCAN = 16_777_216
+        private const val MAX_PING_SCAN = 4096
 
         private val SUSPECTED_CAMERA_PORTS = setOf(554, 2020, 20443, 34567, 37777)
         private val WEB_PORTS = setOf(80, 443, 8000, 8001, 8080, 8443)

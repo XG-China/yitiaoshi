@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yitiaoshi.core.scan.PingHost
 import com.yitiaoshi.core.util.Ip
+import java.util.Locale
 
 private val PingRed = Color(0xFFF84B3D)
 private val PingOnline = Color(0xFF10C1D1)
@@ -509,15 +510,35 @@ private fun PingRow(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        octet.toString(),
-                        color = textColor,
-                        fontSize = 13.sp,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            octet.toString(),
+                            color = textColor,
+                            fontSize = 12.sp,
+                            lineHeight = 12.sp,
+                        )
+                        if (result?.online == true) {
+                            Text(
+                                pingLatencyLabel(result.latencyMs),
+                                color = Color.White.copy(alpha = 0.92f),
+                                fontSize = 8.sp,
+                                lineHeight = 9.sp,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private fun pingLatencyLabel(ms: Long): String = when {
+    ms < 1 -> "<1ms"
+    ms < 1000 -> "${ms}ms"
+    else -> String.format(Locale.US, "%.1fs", ms / 1000.0)
 }
 
 private fun buildPingSections(

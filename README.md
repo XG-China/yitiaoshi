@@ -1,4 +1,4 @@
-# 易调试（YiTiaoShi）v1.2.0
+# 易调试（YiTiaoShi）v1.2.1
 
 [![GitHub](https://img.shields.io/badge/GitHub-XG--China%2Fyitiaoshi-blue)](https://github.com/XG-China/yitiaoshi)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -8,6 +8,8 @@
 对标海康「易调试」思路的 Android 局域网设备调试工具。面向工程商和施工人员，覆盖从**发现设备 → 激活 → 改 IP → 预览**的完整调试链路。
 
 > 目录名是「易调试」，包名 `com.yitiaoshi.app` 是占位，正式发版前换成自己的域名。
+>
+> v1.2.1 起更换了正式签名证书；从 v1.2.0 升级需先卸载旧版。
 
 ## 界面预览
 
